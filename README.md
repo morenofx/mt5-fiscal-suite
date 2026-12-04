@@ -3,11 +3,15 @@
 Due strumenti web per preparare i dati fiscali del trading e delle vendite sul Market MQL5,
 uniti in un'unica pagina iniziale. Tutto gira nel browser: nessun server, nessun invio di dati.
 
+> La terza sezione, **Etsy e Printify**, è stata **sospesa il 4 dicembre 2026** su decisione
+> dell'utente e rimossa dall'app. Il codice resta nella storia del repo (`git show 2b8a86f`)
+> e i dati in `iCloud/PARTITA IVA` sono intatti. Lo script che gira sul Mac mini
+> (`com.stoicinkco.fiscale`, 06:40) continua a scrivere il suo JSON finché non viene fermato.
+
 | App | A cosa serve |
 |---|---|
 | **MT5 Fiscal Analyzer** (`analyzer.html`) | Legge i report `.xlsx` di MetaTrader 5 e prepara Quadro RT (plusvalenze, imposta 26%) e Quadro RW (giacenze conti esteri, IVAFE) per il commercialista |
 | **MQL5 Proventi Calculator** (`calculator.html`) | Interpreta la tabella Payments di MQL5 e calcola l'imponibile in euro da registrare nei corrispettivi (partita IVA), vendita per vendita |
-| **Etsy e Printify** (`etsy.html`) | Legge estratti CSV e fatture PDF di Etsy e le fatture d'ordine Printify; mese per mese elenca i corrispettivi (ogni vendita), la spesa Etsy (fattura mensile) e le spese Printify (solo fatture con la partita IVA del cliente), con la spunta di ciò che è già registrato |
 
 ## Il motore cambi (`fx.js`)
 
@@ -183,7 +187,7 @@ al parametro `?v=` descritto qui sotto.
 ## Aggiornare il motore cambi
 
 Le tre pagine caricano `fx.js?v=DATA`. Se modifichi `fx.js`, cambia quel parametro in
-`index.html`, `analyzer.html`, `calculator.html` ed `etsy.html`: senza, il browser può continuare a usare
+`index.html`, `analyzer.html` e `calculator.html`: senza, il browser può continuare a usare
 la versione vecchia rimasta in cache.
 
 ## Uso
