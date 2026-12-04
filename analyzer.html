@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-04b"></script>
+  <script src="fx.js?v=2026-12-04c"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -536,8 +536,16 @@
         'La nota resta salvata e compare nei quadri RW che generi.',
         (contropartiOk[tok] && contropartiOk[tok].nota) || '');
       if (nota === null) return;
-      if (!nota.trim()) { delete contropartiOk[tok]; }
-      else contropartiOk[tok] = { nota: nota.trim(), data: FX.toISO(new Date()) };
+      if (!nota.trim()) { delete contropartiOk[tok]; saveToStorage(); renderResults(); return; }
+      // Le provvigioni da segnalazione (IB) non sono plusvalenze da trading: sono
+      // reddito di altra natura. L'app non decide come vadano tassate, ma deve
+      // sapere quali movimenti sono, altrimenti quell'importo non esiste da
+      // nessuna parte e sparisce dalla dichiarazione.
+      const ib = confirm(
+        'Il conto ' + tok + ' ti versa PROVVIGIONI da segnalazione (conto IB / affiliazione)?\n\n' +
+        'OK = si, sono provvigioni: l\'app le totalizza a parte, fuori dal quadro RT.\n' +
+        'Annulla = no, e\' denaro tuo spostato fra conti.');
+      contropartiOk[tok] = { nota: nota.trim(), data: FX.toISO(new Date()), ib: ib };
       saveToStorage(); renderResults();
     }
 
@@ -1087,6 +1095,47 @@
         : '';
       return `stessi dati, ma generato il ${dataReportBreve(tenuto.dataReport) || '?'} invece che il ` +
              `${dataReportBreve(perso.dataReport) || '?'}: si tiene il piu' recente.${diversa}`;
+    }
+
+    // Provvigioni da segnalazione (introducing broker) ricevute nell'anno.
+    // NON sono differenziali da negoziazione: restano fuori dal quadro RT e
+    // vengono esposte a parte, perche' sono reddito di natura diversa e la loro
+    // qualificazione la decide il consulente, non questa pagina.
+    function provvigioniIB() {
+      const perAnno = {};
+      accounts.forEach(a => (a.balanceTimeline || []).forEach(e => {
+        const imp = e.amount || 0;
+        if (imp <= 0) return;                       // solo quello che entra
+        const com = String(e.comment || '');
+        const m = com.match(/(?:from|fr)\s+([A-Za-z_]*\d[\w-]*)/i);
+        const tok = m ? m[1] : null;
+        const marcato = tok && contropartiOk[tok] && contropartiOk[tok].ib;
+        // "IB Transfer In from ..." lo dice il broker stesso nel commento
+        const diceIB = /\bIB\b/.test(com);
+        if (!marcato && !diceIB) return;
+        const anno = String(e.date.getFullYear());
+        const eur = toEur(imp, a.currency, e.date, anno);
+        (perAnno[anno] = perAnno[anno] || { totale: 0, righe: [] });
+        perAnno[anno].totale += (eur == null ? 0 : eur);
+        perAnno[anno].righe.push(
+          `${FX.toISO(e.date)} · ${eur == null ? '—' : '€ ' + eur.toFixed(2)} · ` +
+          `da ${tok || '?'} verso il conto ${a.accountNumber}` +
+          `${com ? ' · "' + com + '"' : ''}`);
+      }));
+      return perAnno;
+    }
+
+    // Riga pronta da mettere nei documenti, o stringa vuota se non ce ne sono.
+    function notaProvvigioni(year) {
+      const p = provvigioniIB()[String(year)];
+      if (!p || !p.righe.length) return '';
+      return `<div style="margin-top:16px;padding:14px 16px;background:#fff7ed;border:2px solid #f97316;border-radius:10px;">
+        <strong style="color:#9a3412;">Provvigioni da segnalazione (introducing broker) ricevute nel ${year}: € ${p.totale.toFixed(2)}</strong>
+        <p style="margin-top:6px;font-size:12px;color:#7c2d12;">Non sono plusvalenze da negoziazione e <strong>non sono comprese nei righi RT21/RT22</strong>:
+        maturano sull'operativita' di altri, non su differenziali del dichiarante. Sono esposte qui perche' l'importo esiste e va qualificato:
+        se vadano fatturate ed entrino nei corrispettivi, o siano reddito da dichiarare altrove, lo stabilisce il consulente.</p>
+        <ul style="margin-top:8px;margin-left:18px;font-size:11px;color:#7c2d12;">${p.righe.map(r => '<li>' + r + '</li>').join('')}</ul>
+      </div>`;
     }
 
     // Firma di un report: stesso conto + stesso periodo + stessi trade = stesso file.
@@ -2336,6 +2385,22 @@
             'in quell\'anno, e tieni la risposta scritta.', duePaesi);
       }
 
+      // --- 6ter. Provvigioni da segnalazione ---
+      const prov = provvigioniIB();
+      const anniProv = Object.keys(prov).sort();
+      if (anniProv.length) {
+        const righeProv = [];
+        anniProv.forEach(y => {
+          righeProv.push(`${y}: € ${prov[y].totale.toFixed(2)} in ${prov[y].righe.length} accrediti`);
+          prov[y].righe.forEach(r => righeProv.push('   ' + r));
+        });
+        add('Provvigioni da segnalazione (IB)', 'warn',
+            'Denaro arrivato da un conto di affiliazione: matura sull\'operativita\' di altri, non su tuoi differenziali. ' +
+            'Per questo NON entra nei righi RT21/RT22 e non gonfia la plusvalenza. Ma e\' un importo che esiste e che oggi ' +
+            'non compare in nessun quadro: va qualificato dal consulente (fatturato ed entrato nei corrispettivi, oppure ' +
+            'reddito da dichiarare altrove). Compare a parte sul Quadro RT che generi.', righeProv);
+      }
+
       // --- 7ter. Conti in paesi a fiscalita' privilegiata ---
       // Non e' un errore da correggere: e' una circostanza che cambia aliquota,
       // sanzioni e termini, e che il commercialista deve sapere.
@@ -2572,6 +2637,7 @@
             <table><thead><tr><th>Account</th><th>Broker</th><th>Valuta</th><th>Profitti</th><th>Perdite</th><th>Netto</th><th>Imposta</th></tr></thead><tbody>${rows}</tbody></table>
           </div>
           <div class="info"><strong>📝 Istruzioni:</strong><ul style="margin-top:8px;margin-left:20px"><li>Compilare il <strong>Quadro RT</strong> del Modello Redditi PF</li><li>Plusvalenze da broker esteri: imposta sostitutiva 26%</li><li>Minusvalenze compensabili nei 4 anni successivi</li></ul>${fxMethodNote(year)}${notaAnnoInCorso(year)}${verificaNote()}${noteControparti()}</div>
+          ${notaProvvigioni(year)}
           <div class="footer"><p>${SUITE.label}</p><p>⚠️ Documento indicativo — Consultare un commercialista</p></div>
         </div>
         <script>function dl(){html2pdf().set({margin:10,filename:'Quadro_RT_${year}.pdf',image:{type:'jpeg',quality:0.98},html2canvas:{scale:2},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}}).from(document.getElementById('rc')).save()}<\/script>
@@ -2668,6 +2734,7 @@
               <table><thead><tr><th>Account</th><th>Broker</th><th>Valuta</th><th>Profitti</th><th>Perdite</th><th>Netto</th><th>Imposta</th></tr></thead><tbody>${rtRows}</tbody></table>
             </div>
             <div class="info"><strong>📝 Istruzioni RT:</strong><ul style="margin-top:8px;margin-left:20px"><li>Compilare il <strong>Quadro RT</strong> del Modello Redditi PF</li><li>Plusvalenze da broker esteri: imposta sostitutiva 26%</li><li>Minusvalenze compensabili nei 4 anni successivi</li></ul>${fxMethodNote(year)}${notaAnnoInCorso(year)}${verificaNote()}${noteControparti()}</div>
+          ${notaProvvigioni(year)}
           </div>
         `;
         
