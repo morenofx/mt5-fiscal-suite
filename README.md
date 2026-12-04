@@ -160,7 +160,12 @@ broker, e i broker migrano i conti fra le proprie entità. Va riletto dal report
 
 ## Criterio di conversione, per app
 
-- **Analyzer:** ogni trade al cambio BCE del giorno di chiusura; saldi iniziali e finali al cambio
+- **Analyzer:** ogni posizione al cambio BCE del **giorno di chiusura**, che è il giorno in cui il
+  differenziale si realizza e che determina anche l'anno d'imposta. Fino alla v4.6 veniva letta
+  per errore la colonna `Time` di **apertura** (nella tabella Positions ce ne sono due): sui report
+  reali 135 posizioni su 1.738 chiudevano in un giorno diverso da quello di apertura, nessuna a
+  cavallo di un 31 dicembre — l'effetto era di pochi centesimi, ma una posizione aperta a fine
+  dicembre e chiusa a gennaio sarebbe finita nell'anno d'imposta sbagliato; saldi iniziali e finali al cambio
   della rispettiva data di riferimento. Per l'anno ancora in corso il riferimento di fine periodo
   è la data odierna (il 31 dicembre futuro non ha cambio) e i valori sono dichiarati provvisori.
 - **Calculator:** ogni vendita al cambio BCE del giorno dell'operazione, criterio che coincide con

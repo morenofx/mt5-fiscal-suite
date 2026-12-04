@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-11-13e"></script>
+  <script src="fx.js?v=2026-12-04"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -1177,14 +1177,41 @@
       swap:       ['swap'],
       profit:     ['profit', 'profitto'],
       balance:    ['balance', 'saldo', 'bilancio'],
-      comment:    ['comment', 'commento']
+      comment:    ['comment', 'commento'],
+      time:       ['time', 'orario', 'ora', 'data']
     };
+
+    // Nella tabella Positions la colonna "Time" compare DUE volte: apertura e
+    // chiusura. La plusvalenza si realizza alla CHIUSURA, quindi e' quella la
+    // data che conta: decide l'anno d'imposta e il cambio BCE da applicare.
+    // Fino alla v4.6 si leggeva row[0], cioe' l'apertura.
+    function colonnaChiusura(headerRow, predefinita) {
+      if (!Array.isArray(headerRow)) return predefinita;
+      const norm = v => String(v || '').toLowerCase().replace(/[\s\/\.]/g, '');
+      const trovate = [];
+      for (let c = 0; c < headerRow.length; c++) {
+        if (ALIAS_COLONNE.time.some(a => norm(headerRow[c]) === a)) trovate.push(c);
+      }
+      // Due colonne Time = apertura e chiusura: si prende la seconda.
+      // Una sola (o nessuna): si resta sulla predefinita, senza indovinare.
+      return trovate.length >= 2 ? trovate[trovate.length - 1] : predefinita;
+    }
 
     // Nell'export HTML di MT5 la riga di una posizione contiene una cella in piu'
     // rispetto all'intestazione: il commento (il nome dell'EA) inserito subito
     // dopo la colonna Type. Tutto cio' che segue slitta, e leggere il profitto
     // all'indice dell'intestazione significa leggere un prezzo.
     // L'indice effettivo si ricalcola riga per riga dallo scarto di lunghezza.
+    // Converte una cella in data, accettando sia un Date gia' pronto sia
+    // "2026.01.07 15:32". Restituisce null se non e' una data.
+    function leggiData(v) {
+      if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
+      const t = String(v || '').trim();
+      if (!t.match(/^\d{4}[\.\-]\d{2}[\.\-]\d{2}/)) return null;
+      const d = new Date(t.replace(/\./g, '-'));
+      return isNaN(d.getTime()) ? null : d;
+    }
+
     function indiceEffettivo(row, headerLen, idx, idxUltimoFisso) {
       const delta = (row ? row.length : 0) - headerLen;
       if (!(delta > 0) || idx <= idxUltimoFisso) return idx;
@@ -1316,6 +1343,8 @@
             const colPos = mappaColonne(posHeader >= 0 ? data[posHeader] : null,
               { symbol: 2, type: 3, volume: 4, commission: 10, swap: 11, profit: 12 });
             const posHeaderLen = (posHeader >= 0 && data[posHeader]) ? data[posHeader].length : 0;
+            // Indice della colonna "Time" di CHIUSURA (la seconda), predefinito 8.
+            const colChiusura = colonnaChiusura(posHeader >= 0 ? data[posHeader] : null, 8);
             
             const trades = [];
             let grossProfit = 0, grossLoss = 0, wins = 0, losses = 0;
@@ -1325,18 +1354,22 @@
             if (posStart !== -1) {
               for (let i = posStart; i < data.length; i++) {
                 const row = data[i];
+                // La riga va riconosciuta dall'apertura (colonna 0), che c'e'
+                // sempre, ma la data che conta e' la CHIUSURA.
                 let dateStr = row[0];
-                let tradeDate;
-                if (dateStr instanceof Date) { tradeDate = dateStr; }
-                else {
-                  dateStr = String(dateStr || '');
-                  if (!dateStr.match(/^\d{4}[\.\-]/)) {
+                if (!(dateStr instanceof Date)) {
+                  const t0 = String(dateStr || '');
+                  if (!t0.match(/^\d{4}[\.\-]/)) {
                     if (row[0] && ['Deals','Orders','Working Orders','Results'].includes(String(row[0]))) break;
                     continue;
                   }
-                  tradeDate = new Date(dateStr.replace(/\./g, '-'));
                 }
-                if (!tradeDate || isNaN(tradeDate.getTime())) continue;
+                const grezzaChiusura = row[indiceEffettivo(row, posHeaderLen, colChiusura, colPos.type)];
+                let tradeDate = leggiData(grezzaChiusura);
+                // Posizione ancora aperta, o colonna illeggibile: si ripiega
+                // sull'apertura invece di scartare la riga.
+                if (!tradeDate) tradeDate = leggiData(dateStr);
+                if (!tradeDate) continue;
                 try {
                   // Il risultato della posizione e' Profit + Commissione + Swap:
                   // commissioni e swap sono gia' negativi quando sono costi.
@@ -2502,7 +2535,7 @@
       if (yearMode[y] === 'fixed' && yearFixed[y]) {
         return `<p style="margin-top:10px;font-size:11px;color:#555;"><strong>Conversione valutaria:</strong> cambio unico manuale ${yearFixed[y].toFixed(4)} (1 USD = ${yearFixed[y].toFixed(4)} EUR) applicato a tutte le operazioni dell'anno ${y}.</p>`;
       }
-      return `<p style="margin-top:10px;font-size:11px;color:#555;"><strong>Conversione valutaria:</strong> tasso di cambio di riferimento BCE del giorno di ciascuna operazione (fonte: Banca Centrale Europea, gli stessi tassi pubblicati da Banca d'Italia su tassidicambio.bancaditalia.it). Per i giorni in cui la BCE non effettua rilevazioni (weekend e festivi) si utilizza l'ultima rilevazione precedente. I saldi iniziali e finali sono convertiti al cambio della rispettiva data di riferimento.</p>`;
+      return `<p style="margin-top:10px;font-size:11px;color:#555;"><strong>Conversione valutaria:</strong> tasso di cambio di riferimento BCE del giorno di <strong>chiusura</strong> di ciascuna posizione, che e' il giorno in cui il differenziale si realizza e che determina anche l'anno d'imposta (fonte: Banca Centrale Europea, gli stessi tassi pubblicati da Banca d'Italia su tassidicambio.bancaditalia.it). Per i giorni in cui la BCE non effettua rilevazioni (weekend e festivi) si utilizza l'ultima rilevazione precedente. I saldi iniziali e finali sono convertiti al cambio della rispettiva data di riferimento.</p>`;
     }
 
     // ==================== GENERATE RT PDF ====================
@@ -2790,7 +2823,7 @@
                 proporzionata ai giorni. Se si preferisce il solo valore di fine periodo, l'importo va ricalcolato.</li>
             <li><strong>Quadro RT:</strong> corrispettivi e costi esposti come somma dei differenziali rispettivamente
                 positivi e negativi delle posizioni chiuse.</li>
-            <li><strong>Conversione valutaria:</strong> cambio di riferimento BCE del giorno di ciascuna operazione;
+            <li><strong>Conversione valutaria:</strong> cambio di riferimento BCE del giorno di chiusura di ciascuna posizione;
                 per i giorni non quotati l'ultima rilevazione precedente. Saldi convertiti al cambio della rispettiva
                 data di riferimento.</li>
           </ul>
