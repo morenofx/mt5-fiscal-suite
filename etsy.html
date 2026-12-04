@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Etsy e Printify — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👕</text></svg>">
-<script src="fx.js?v=2026-11-13e"></script>
+<script src="fx.js?v=2026-12-04"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
   :root {
@@ -70,6 +70,20 @@
   .chk:last-child { border-bottom: 0; }
   .chk .i { flex: 0 0 22px; }
   .chk ul { margin: 4px 0 0 18px; color: var(--dim); }
+  .scheda { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: var(--surface2); }
+  .scheda .testa { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .scheda .testa input { width: 22px; height: 22px; accent-color: var(--green); cursor: pointer; }
+  .scheda .testa .quando { font-weight: 700; color: #fff; }
+  .scheda .testa .quanto { font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+  .campi { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .campo { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; cursor: pointer; font: inherit; color: var(--text); }
+  .campo:hover { border-color: var(--accent); }
+  .campo .et { display: block; font-size: 11px; color: var(--dim); }
+  .campo .va { display: block; font-size: 14px; word-break: break-word; }
+  .campo.largo { grid-column: 1 / -1; }
+  .campo.ok { border-color: var(--green); }
+  .campo.ok .et::after { content: '  ✓ copiato'; color: var(--green); }
+  .campo.dubbio .et::after { content: '  · da confermare'; color: var(--gold); }
   footer { max-width: 1180px; margin: 24px auto 0; text-align: center; font-size: 12px; color: var(--muted); }
   @media (max-width: 800px) {
     .layout { grid-template-columns: 1fr; }
@@ -676,6 +690,7 @@ function vistaMese(m) {
 // ---------- I tre elenchi per Fiscozen ----------
 // Ogni riga porta gia' quello che Fiscozen chiede: data, importo, descrizione.
 // Prima cio' che resta da scrivere, in ordine di data; sotto, il gia' fatto.
+const num = n => n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 function dataLunga(iso) { const p = iso.split('-'); return p2(+p[2]) + '/' + p[1] + '/' + p[0]; }
 function vistaTipo(C, tipo) {
   const cronol = (a, b) => a.data.localeCompare(b.data);
@@ -689,7 +704,10 @@ function vistaTipo(C, tipo) {
     righe = Object.keys(perGiorno).sort().map(d => {
       const vs = perGiorno[d], pezzi = vs.reduce((s, v) => s + v.pezzi, 0), tasse = r2(vs.reduce((s, v) => s + v.tasse, 0)), rimb = r2(vs.reduce((s, v) => s + (v.rimborsato || 0), 0));
       const gia = vs.filter(v => fatti['v:' + v.ordine]).length;
-      return { k: 'G:' + d, ks: vs.map(v => 'v:' + v.ordine), data: d, importo: r2(vs.reduce((s, v) => s + v.incassato, 0)),
+      const somma = r2(vs.reduce((s, v) => s + v.incassato, 0));
+      const notaG = 'Vendite Etsy del ' + dataLunga(d) + ': ' + pezzi + (pezzi === 1 ? ' maglietta' : ' magliette') + ' – ' + vs.map(v => (v.titoli[0] || 't-shirt').split(',')[0] + ' (ordine ' + v.ordine + ')').join(', ');
+      return { k: 'G:' + d, ks: vs.map(v => 'v:' + v.ordine), data: d, importo: somma,
+        campi: [['Data', dataLunga(d)], ['ATECO 58.29.00 – Importo', '0,00'], ['ATECO 47.71.10 – Importo', num(somma)], ['Note', notaG, 'largo']],
         descr: 'Vendite Etsy del ' + dataLunga(d) + ': ' + pezzi + (pezzi === 1 ? ' maglietta' : ' magliette') + ' – ' + vs.map(v => (v.titoli[0] || 't-shirt').split(',')[0] + (vs.length > 1 ? ' ' + eur(v.incassato) : '')).join(' + '),
         nota: (gia && gia < vs.length ? 'UNA VENDITA AGGIUNTA DOPO LA SPUNTA: il totale del giorno è cambiato · ' : '') + (rimb ? 'RIMBORSATI ' + eur(rimb) + ' · ' : '') + (tasse ? 'di cui ' + eur(tasse) + ' di tasse trattenute da Etsy' : ''),
         av: !!rimb || (gia > 0 && gia < vs.length) };
@@ -698,6 +716,11 @@ function vistaTipo(C, tipo) {
     titolo = 'Spesa Etsy del mese'; spiega = 'Una riga per mese: la fattura di Etsy Ireland con le commissioni. Esce a mese finito, quindi si scrive nel mese dopo.';
     righe = [].concat(...C.lista.map(m => m.fattEtsy)).sort(cronol).map(f => ({
       k: 'e:' + f.numero, data: f.data, importo: f.totale,
+      campi: [['Codice ATECO', '47.71.10'], ['Tipologia di spesa', 'Fattura'], ['Fornitore', 'Etsy Ireland UC'],
+              ['Data del documento', dataLunga(f.data)], ['Data del pagamento', dataLunga(f.data), 'dubbio'], ['Data di ricezione (oggi)', dataLunga(FX.todayISO())],
+              ['Importo', num(f.totale)], ['Valuta', 'EUR - Euro'], ['Metodo di pagamento', 'trattenuto dal saldo Etsy', 'dubbio'],
+              ['Oggetto', 'Commissioni Etsy di ' + nomeMese(f.mese) + ' – fattura n. ' + f.numero, 'largo'],
+              ['Nome del documento', 'Etsy fattura ' + nomeMese(f.mese) + ' n. ' + f.numero], ['File da caricare', f.file, 'fermo']],
       descr: 'Commissioni Etsy di ' + nomeMese(f.mese) + ' – fattura n. ' + f.numero + ' (Etsy Ireland UC)',
       nota: f.piva ? 'con partita IVA ' + f.piva : 'senza la tua partita IVA sulla fattura', av: !f.piva }));
     const oggi = new Date(), meseOra = oggi.getFullYear() + '-' + p2(oggi.getMonth() + 1);
@@ -707,6 +730,11 @@ function vistaTipo(C, tipo) {
     titolo = 'Spese Printify'; spiega = 'Una riga per ogni maglietta prodotta la cui fattura porta la tua partita IVA (società europea di Printify). Le fatture senza partita IVA non sono in questo elenco.';
     righe = [].concat(...C.lista.map(m => m.prSi)).sort(cronol).map(x => ({
       k: 'p:' + x.numero, data: x.data, importo: x.totale,
+      campi: [['Codice ATECO', '47.71.10'], ['Tipologia di spesa', 'Fattura'], ['Fornitore', 'Printify Development SIA'],
+              ['Data del documento', dataLunga(x.data)], ['Data del pagamento', dataLunga(x.data)], ['Data di ricezione (oggi)', dataLunga(FX.todayISO())],
+              ['Importo', num(x.totale)], ['Valuta', 'EUR - Euro'], ['Metodo di pagamento', 'Carta'],
+              ['Oggetto', 'Acquisto t-shirt stampata su richiesta per rivendita – Printify, fattura n. ' + x.numero + (x.articoli[0] ? ' (' + x.articoli[0].split(',')[0] + ')' : ''), 'largo'],
+              ['Nome del documento', 'Printify fattura n. ' + x.numero], ['File da caricare', x.file, 'fermo']],
       descr: 'Acquisto t-shirt stampata su richiesta per rivendita – Printify, fattura n. ' + x.numero + (x.articoli[0] ? ' (' + x.articoli[0] + ')' : ''),
       nota: (x.emittente || '') + ' · spedita in ' + x.shipTo, av: false }));
     const fuori = [].concat(...C.lista.map(m => m.prNo)), scar = [].concat(...C.lista.map(m => m.daScaricare));
@@ -721,11 +749,21 @@ function vistaTipo(C, tipo) {
   const tab = (a, cls) => '<div class="tw"><table><tr><th></th><th>Data</th><th class="n">Importo</th><th>Descrizione da scrivere</th><th>Nota</th></tr>' +
     a.map(r => '<tr class="' + cls + '"><td>' + (r.ks ? '<input type="checkbox" data-k="' + esc(r.k) + '" data-ks="' + esc(r.ks.join(',')) + '"' + (fatto(r) ? ' checked' : '') + ' title="Registrato su Fiscozen">' : spunta(r.k)) + '</td><td style="white-space:nowrap">' + dataLunga(r.data) + '</td><td class="n"><strong>' + eur(r.importo) + '</strong></td><td>' + esc(r.descr) + '</td><td>' + (r.av ? '<span class="tag av">' + esc(r.nota) + '</span>' : '<span class="hint">' + esc(r.nota) + '</span>') + '</td></tr>').join('') +
     '</table></div>';
+  // Ogni riga da scrivere e' una scheda coi campi di Fiscozen, nello stesso ordine
+  // della sua schermata: un clic sul campo lo copia.
+  const schede = a => a.map(r => '<div class="scheda"><div class="testa">' +
+      (r.ks ? '<input type="checkbox" data-k="' + esc(r.k) + '" data-ks="' + esc(r.ks.join(',')) + '" title="Registrato su Fiscozen">' : spunta(r.k)) +
+      '<span class="quando">' + dataLunga(r.data) + '</span><span class="quanto">' + eur(r.importo) + '</span>' +
+      (r.nota ? (r.av ? '<span class="tag av">' + esc(r.nota) + '</span>' : '<span class="hint">' + esc(r.nota) + '</span>') : '') + '</div>' +
+      '<div class="campi">' + r.campi.map(c => c[2] === 'fermo'
+          ? '<div class="campo" style="cursor:default"><span class="et">' + esc(c[0]) + '</span><span class="va">' + esc(c[1]) + '</span></div>'
+          : '<button class="campo' + (c[2] ? ' ' + c[2] : '') + '" data-copia="' + esc(c[1]) + '"><span class="et">' + esc(c[0]) + '</span><span class="va">' + esc(c[1]) + '</span></button>').join('') +
+      '</div></div>').join('');
   let h = '<div class="nums"><div class="num"><div class="l">Ancora da scrivere</div><div class="v">' + daFare.length + '</div><div class="s">' + eur(tot(daFare)) + '</div></div>' +
           '<div class="num"><div class="l">Già scritte</div><div class="v">' + fatte.length + '</div><div class="s">' + eur(tot(fatte)) + '</div></div>' +
           '<div class="num"><div class="l">Totale ' + titolo + '</div><div class="v">' + eur(tot(righe)) + '</div><div class="s">' + righe.length + ' righe</div></div></div>';
-  h += '<div class="card"><h2>' + titolo + ': da scrivere su Fiscozen</h2><p class="hint" style="margin-bottom:10px">' + spiega + ' Spunta la riga quando l\'hai scritta.</p>' +
-       (daFare.length ? tab(daFare, '') : '<p class="hint">✅ Niente da scrivere: è tutto registrato.</p>') + extra + '</div>';
+  h += '<div class="card"><h2>' + titolo + ': da scrivere su Fiscozen</h2><p class="hint" style="margin-bottom:10px">' + spiega + ' <strong>Clicca un campo per copiarlo</strong>, incollalo su Fiscozen, e spunta la scheda quando l\'hai salvata.</p>' +
+       (daFare.length ? schede(daFare) : '<p class="hint">✅ Niente da scrivere: è tutto registrato.</p>') + extra + '</div>';
   if (fatte.length) h += '<div class="card"><h2>Già scritte</h2><p class="hint" style="margin-bottom:10px">Togli la spunta se ne hai segnata una per sbaglio.</p>' + tab(fatte, 'fatto') + '</div>';
   return h;
 }
@@ -749,6 +787,13 @@ function aggancia() {
     dz.ondrop = async e => { e.preventDefault(); dz.classList.remove('over'); await aggiungi([...e.dataTransfer.files]); };
   }
   document.querySelectorAll('[data-vai]').forEach(a => a.onclick = e => { e.preventDefault(); vista = a.dataset.vai; disegna(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-copia]').forEach(b => b.onclick = async () => {
+    const v = b.dataset.copia;
+    try { await navigator.clipboard.writeText(v); }
+    catch (e) { const ta = document.createElement('textarea'); ta.value = v; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    document.querySelectorAll('.campo.ok').forEach(x => x.classList.remove('ok'));
+    b.classList.add('ok');
+  });
   document.querySelectorAll('input[data-k]').forEach(c => c.onchange = () => {
     // La spunta di un giorno vale per tutte le vendite di quel giorno.
     (c.dataset.ks ? c.dataset.ks.split(',') : [c.dataset.k]).forEach(k => { if (c.checked) fatti[k] = FX.todayISO(); else delete fatti[k]; });
