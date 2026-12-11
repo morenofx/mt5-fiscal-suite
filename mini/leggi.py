@@ -94,10 +94,13 @@ CAMBIA uno di questi valori o una regola su questi temi, oppure se e' uscito il 
 Riporta SOLO novita' vere e verificate che lo riguardano: niente proposte non approvate, niente cose gia'
 uguali ai valori sopra, niente consigli generici. Se non c'e' niente, la lista e' vuota.
 
+Prima di rispondere fai DAVVERO almeno 5 ricerche web (una per tema) e apri le pagine ufficiali che trovi.
+Alla fine elenca anche in "controllato" cosa hai verificato (tema -> fonte), cosi' si vede che hai cercato.
+
 Rispondi SOLO con questo JSON, senza altro testo:
 {{"novita": [{{"titolo": "...", "cosa_cambia": "in parole semplici, 1-2 frasi", "da_quando": "AAAA-MM-GG o anno",
 "valore_vecchio": "...", "valore_nuovo": "...", "chiave_regole": "es. anni.2027.inps.minimale oppure informazione",
-"fonte": "URL", "ufficiale": true}}]}}"""
+"fonte": "URL", "ufficiale": true}}], "controllato": [{{"tema": "...", "fonte": "URL", "esito": "invariato / nuovo valore"}}]}}"""
     permessi = ['WebSearch', 'WebFetch']
     vietati = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'Skill', 'Task']
     env = dict(os.environ, PATH=os.path.expanduser('~/.local/bin') + ':/opt/homebrew/bin:/usr/bin:/bin')
@@ -105,12 +108,16 @@ Rispondi SOLO con questo JSON, senza altro testo:
                         '--allowedTools', *permessi, '--disallowedTools', *vietati],
                        input=prompt, capture_output=True, text=True, timeout=1500, cwd=DIR, env=env)
     out = (p.stdout or '').strip()
+    open(os.path.join(DIR, 'ultima_risposta.txt'), 'w', encoding='utf-8').write(oggi + '\n' + out + '\n---\n' + (p.stderr or ''))
     if p.returncode != 0 or not out:
         raise RuntimeError('Claude non ha risposto (' + ((p.stderr or out)[-300:]).strip() + ')')
     m = re.search(r'\{.*\}', out, re.S)
     if not m:
         raise RuntimeError('risposta senza JSON: ' + out[:200])
-    return json.loads(m.group(0)).get('novita', [])
+    dati = json.loads(m.group(0))
+    if not dati.get('controllato'):
+        raise RuntimeError('Claude non ha fatto le ricerche (nessuna fonte controllata)')
+    return dati.get('novita', [])
 
 
 def main():
