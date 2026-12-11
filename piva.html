@@ -208,7 +208,7 @@
     <h1>Scadenze</h1>
     <p class="lead">Le date dell'anno scelto. Se una cade di sabato, domenica o in un giorno di festa slitta al primo giorno lavorativo: la data mostrata è già spostata.</p>
     <div class="card" id="listScad"></div>
-    <div class="note"><strong>Date da controllare ogni anno.</strong> Rate INPS: Cassetto previdenziale. IVA del reverse charge: codice tributo e termine da confermare con il professionista prima del primo pagamento.</div>
+    <div class="note"><strong>Date da controllare ogni anno.</strong> Rate INPS: Cassetto previdenziale. IVA del reverse charge: si versa per trimestre (16 maggio, 16 agosto, 16 novembre, 16 febbraio).</div>
   </section>
 
   <!-- ======================= IMPOSTAZIONI ======================= -->
@@ -437,19 +437,19 @@ function scadenze(y) {
     add(y + '-10-31', 'Dichiarazione Redditi PF (anno ' + (y - 1) + ')', 'Quadro LM + RT/RW, invio telematico', null);
     add(y + '-11-30', '2° acconto ' + y, 'Imposta sostitutiva + INPS oltre il minimale', null);
   }
-  // IVA reverse charge per mese delle fatture
-  var perM = {};
+  // IVA reverse charge: si versa per trimestre, entro il 16 del secondo mese dopo la fine
+  // del trimestre (T1 16 maggio, T2 16 agosto, T3 16 novembre, T4 16 febbraio), come Fiscozen.
+  var perT = {};
   S.spese.forEach(function (s) {
     if (s.data.slice(0, 4) != y || rcOf(s) !== 'rc') return;
     var e = spesaEur(s).eur; if (e == null) return;
-    var m = parseInt(s.data.slice(5, 7), 10);
-    perM[m] = (perM[m] || 0) + e * 0.22;
+    var t = Math.ceil(parseInt(s.data.slice(5, 7), 10) / 3);
+    perT[t] = (perT[t] || 0) + e * 0.22;
   });
-  Object.keys(perM).forEach(function (m) {
-    m = parseInt(m, 10);
-    var yy = m === 12 ? y + 1 : y, mm = m === 12 ? 1 : m + 1;
-    add(yy + '-' + ('0' + mm).slice(-2) + '-16', 'IVA reverse charge di ' + MESI[m - 1].toLowerCase(),
-        'Integrazione TD17 sul portale Fatture e Corrispettivi + F24 (termine da confermare)', r2(perM[m]));
+  var SCAD_T = { 1: y + '-05-16', 2: y + '-08-16', 3: y + '-11-16', 4: (y + 1) + '-02-16' };
+  Object.keys(perT).forEach(function (t) {
+    add(SCAD_T[t], 'IVA reverse charge ' + t + '° trimestre ' + y,
+        'Integrazione TD17 delle fatture UE + F24', r2(perT[t]));
   });
   return L.sort(function (a, b) { return a.data < b.data ? -1 : 1; });
 }
