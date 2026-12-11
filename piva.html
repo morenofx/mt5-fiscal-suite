@@ -230,7 +230,7 @@
         <div><label>Inizio attività</label><input type="date" name="inizio"></div>
         <div><label>Imposta sostitutiva</label><select name="aliquota"><option value="5">5% (primi 5 anni)</option><option value="15">15%</option></select></div>
         <div><label>Fine del 5% (ultimo anno)</label><input name="fine5" inputmode="numeric" placeholder="2030"></div>
-        <div><label>Cassa INPS</label><select name="cassa"><option value="artigiani">Artigiani</option><option value="commercianti">Commercianti</option><option value="separata">Gestione separata</option></select></div>
+        <div><label>Cassa INPS</label><select name="cassa"><option value="artigiani">Artigiani</option><option value="commercianti">Commercianti</option><option value="separata">Gestione separata</option><option value="esonero">Esonerato (dipendente a tempo pieno)</option></select></div>
         <div><label>Riduzione 35% forfettari</label><select name="rid35"><option value="no">No</option><option value="si">Sì</option></select></div>
         <div><label>Limite ricavi annuo €</label><input name="limite" inputmode="decimal" placeholder="85000"></div>
         <div><button class="btn ghost" type="submit">Salva</button></div>
@@ -381,7 +381,9 @@ function calcolo(y) {
   // INPS di competenza dell'anno
   var I = inpsAnno(y), mesi = mesiAttivi(y), inps = {};
   var rid = S.regime.rid35 === 'si' ? 0.65 : 1;
-  if (S.regime.cassa === 'separata') {
+  if (S.regime.cassa === 'esonero') {
+    inps = { fisso: 0, eccedente: 0, mesi: mesi, minimaleQuota: 0 };
+  } else if (S.regime.cassa === 'separata') {
     inps = { fisso: 0, eccedente: r2(lordo * I.gs / 100), mesi: mesi, minimaleQuota: 0 };
   } else {
     var minQ = r2(I.minimale * mesi / 12);
@@ -410,7 +412,7 @@ function scadenze(y) {
   var c = calcolo(y), cPrev = calcolo(y - 1);
   var inizioY = S.regime.inizio ? parseInt(S.regime.inizio.slice(0, 4), 10) : null;
   function add(iso, cosa, dett, imp) { L.push({ data: lavorativo(iso), cosa: cosa, dett: dett || '', imp: imp }); }
-  if (S.regime.cassa !== 'separata' && (!inizioY || y >= inizioY)) {
+  if (S.regime.cassa !== 'separata' && S.regime.cassa !== 'esonero' && (!inizioY || y >= inizioY)) {
     // Rata = fisso di competenza (gia' rapportato ai mesi e alla riduzione) diviso 4.
     var rata = r2(c.inps.fisso / 4);
     var nota = y === inizioY ? 'F24 dal Cassetto previdenziale · primo anno: l\'INPS può chiedere gli arretrati in un colpo solo' : 'F24 dal Cassetto previdenziale';
@@ -506,7 +508,9 @@ function render() {
   rows.push(['− Contributi INPS versati nel ' + y, eur(c.versati)]);
   rows.push(['Reddito netto', eur(c.netto)]);
   rows.push(['Imposta sostitutiva ' + c.aliq + '%', eur(c.imposta)]);
-  if (S.regime.cassa === 'separata') {
+  if (S.regime.cassa === 'esonero') {
+    rows.push(['INPS: esonerato perché lavoratore dipendente a tempo pieno', eur(0)]);
+  } else if (S.regime.cassa === 'separata') {
     rows.push(['INPS gestione separata ' + I.gs + '% sul reddito lordo', eur(c.inps.eccedente)]);
   } else {
     rows.push(['INPS fissi: ' + eur(I.fisso) + ' × ' + c.inps.mesi + '/12' + (rid ? ' × 65%' : ''), eur(c.inps.fisso)]);
