@@ -263,6 +263,26 @@
       </form>
     </div>
     <div class="card">
+      <h2 style="margin-top:0">Dati per l'F24</h2>
+      <p class="hint" style="margin:0 0 10px">Servono per stampare l'F24 già compilato dalle Scadenze. Restano solo in questo browser e nel tuo file.</p>
+      <form class="row" id="fAna">
+        <div><label>Codice fiscale</label><input name="cf" maxlength="16" style="text-transform:uppercase"></div>
+        <div><label>Cognome</label><input name="cognome"></div>
+        <div><label>Nome</label><input name="nome"></div>
+        <div><label>Data di nascita</label><input type="date" name="nascita"></div>
+        <div><label>Sesso</label><select name="sesso"><option>M</option><option>F</option></select></div>
+        <div><label>Comune di nascita</label><input name="comuneNascita"></div>
+        <div><label>Prov. nascita</label><input name="provNascita" maxlength="2" style="text-transform:uppercase"></div>
+        <div><label>Comune del domicilio fiscale</label><input name="comune"></div>
+        <div><label>Prov.</label><input name="prov" maxlength="2" style="text-transform:uppercase"></div>
+        <div style="grid-column: span 2"><label>Via e numero civico</label><input name="via"></div>
+        <div><label>Camera di commercio (sigla prov.)</label><input name="cciaa" maxlength="2" style="text-transform:uppercase" placeholder="es. PD"></div>
+        <div><label>INPS codice sede</label><input name="inpsSede" placeholder="se paghi i contributi"></div>
+        <div><label>INPS matricola / codice</label><input name="inpsMatricola"></div>
+        <div><button class="btn ghost" type="submit">Salva</button></div>
+      </form>
+    </div>
+    <div class="card">
       <h2 style="margin-top:0">Regime e INPS</h2>
       <form class="row" id="fRegime">
         <div><label>Inizio attività</label><input type="date" name="inizio"></div>
@@ -617,6 +637,8 @@ function render() {
   document.getElementById('listAteco').innerHTML = S.ateco.length ? '<table><tr><th>Codice</th><th>Descrizione</th><th class="num">Coeff.</th><th></th></tr>' +
     S.ateco.map(function (a, i) { return '<tr><td>' + esc(a.codice) + '</td><td>' + esc(a.descr) + '</td><td class="num">' + a.coeff + '%</td><td><button class="btn del" data-delateco="' + i + '">×</button></td></tr>'; }).join('') + '</table>'
     : '<div class="empty">Nessuna attività.</div>';
+  var fA = document.getElementById('fAna'), A = S.anagrafica || {};
+  ANA_K.forEach(function (k) { if (document.activeElement !== fA[k]) fA[k].value = A[k] == null ? (k === 'sesso' ? 'M' : '') : A[k]; });
   var fR = document.getElementById('fRegime');
   ['inizio', 'aliquota', 'fine5', 'cassa', 'rid35', 'limite'].forEach(function (k) { fR[k].value = S.regime[k] == null ? '' : S.regime[k]; });
   var RA = R.anni || {}, rr = [];
@@ -651,8 +673,77 @@ function dueHtml(s) {
     ? '<span class="tag ok" style="background:rgba(16,185,129,.15)">' + (/^Dichiarazione/.test(s.cosa) ? 'Fatto' : 'Pagato') + (pg.importo != null ? ' ' + eur(pg.importo) : '') + '</span> <button class="btn del" data-edit="' + esc(dueKey(s)) + '" title="Correggi importo pagato">✎</button><button class="btn del" data-unpay="' + esc(dueKey(s)) + '" title="Non l\'ho pagato">↺</button>'
     : (s.data < oggi ? '<span class="tag" style="color:var(--red);border-color:rgba(239,68,68,.4)">da verificare</span> ' : '') +
       '<button class="btn ghost small" data-pay="' + esc(dueKey(s)) + '" data-imp="' + (s.imp != null ? s.imp : '') + '">' + (/^Dichiarazione/.test(s.cosa) ? 'Segna fatto' : 'Segna pagato') + '</button>';
+  if (f24Righe(s).length) stato += ' <button class="btn ghost small" data-f24="' + s.data + '" title="Modulo F24 compilato per questa data">📄 F24</button>';
   if (s.extraId) stato += ' <button class="btn del" data-delextra="' + s.extraId + '" title="Elimina">×</button>';
   return '<div class="due"><div class="d">' + dIt(s.data) + '</div><div class="w">' + esc(s.cosa) + '<small>' + esc(s.dett) + '</small><div style="margin-top:6px">' + stato + '</div></div><div class="num">' + (s.imp != null ? eur(s.imp) : '') + '</div></div>';
+}
+/* ---------- F24 compilato ----------
+   Dalle scadenze ricava le righe dell'F24 (codici tributo) e prepara il modulo
+   da stampare o ricopiare nell'home banking (sezione F24 ordinario). */
+var ANA_K = ['cf', 'cognome', 'nome', 'nascita', 'sesso', 'comuneNascita', 'provNascita', 'comune', 'prov', 'via', 'cciaa', 'inpsSede', 'inpsMatricola'];
+var COD_IVA_T = { 1: '6031', 2: '6032', 3: '6033', 4: '6034' };
+function importoScad(s) { var pg = S.pagati && S.pagati[dueKey(s)]; return pg && pg.importo != null ? pg.importo : s.imp; }
+function f24Righe(s) {
+  var imp = importoScad(s), m, A = S.anagrafica || {};
+  if (imp == null || !(imp > 0)) return [];
+  if ((m = s.cosa.match(/^IVA reverse charge (\d)° trimestre (\d{4})/))) return [{ sez: 'erario', cod: COD_IVA_T[m[1]], rat: '', anno: m[2], imp: imp }];
+  if ((m = s.cosa.match(/^Saldo imposta sostitutiva (\d{4})/))) return [{ sez: 'erario', cod: '1792', rat: '', anno: m[1], imp: imp }];
+  if ((m = s.cosa.match(/^1° acconto imposta sostitutiva (\d{4})/))) return [{ sez: 'erario', cod: '1790', rat: '', anno: m[1], imp: imp }];
+  if ((m = s.cosa.match(/^2° acconto imposta sostitutiva (\d{4})/))) return [{ sez: 'erario', cod: '1791', rat: '', anno: m[1], imp: imp }];
+  if (/camerale/i.test(s.cosa)) { m = s.cosa.match(/(\d{4})/); return [{ sez: 'locali', ente: A.cciaa || '', cod: '3850', rat: '', anno: m ? m[1] : s.data.slice(0, 4), imp: imp }]; }
+  if ((m = s.cosa.match(/^INPS: (\d)ª rata contributi fissi (\d{4})/))) {
+    var q = +m[1], y = m[2], da = ('0' + (q * 3 - 2)).slice(-2), a = ('0' + (q * 3)).slice(-2);
+    return [{ sez: 'inps', sede: A.inpsSede || '', causale: S.regime.cassa === 'commercianti' ? 'CF' : 'AF', matricola: A.inpsMatricola || '', da: da + '/' + y, a: a + '/' + y, imp: imp }];
+  }
+  return [];
+}
+function f24Html(data) {
+  var A = S.anagrafica || {}, righe = [], cosa = [];
+  scadenze(+data.slice(0, 4)).concat(scadenze(+data.slice(0, 4) - 1)).forEach(function (s) {
+    if (s.data !== data) return; var r = f24Righe(s); if (r.length) { righe = righe.concat(r); cosa.push(s.cosa); }
+  });
+  var n = function (v) { return v == null || v === '' ? '' : (+v).toFixed(2).replace('.', ','); };
+  var box = function (t, len) { t = (t || '').toUpperCase(); var o = ''; for (var i = 0; i < len; i++) o += '<i>' + esc(t[i] || '') + '</i>'; return '<span class="bx">' + o + '</span>'; };
+  var nas = A.nascita ? A.nascita.split('-') : ['', '', ''];
+  var sez = function (k) { return righe.filter(function (r) { return r.sez === k; }); };
+  var tot = function (arr) { return arr.reduce(function (t, r) { return t + r.imp; }, 0); };
+  var vuote = function (arr, nr, celle) { var o = ''; for (var i = arr.length; i < nr; i++) o += '<tr>' + '<td></td>'.repeat(celle) + '</tr>'; return o; };
+  var E = sez('erario'), I = sez('inps'), L = sez('locali');
+  var manca = [];
+  if (!A.cf) manca.push('codice fiscale e dati anagrafici (Impostazioni → Dati per l\'F24)');
+  if (L.length && !A.cciaa) manca.push('sigla della Camera di commercio');
+  if (I.length && (!A.inpsSede || !A.inpsMatricola)) manca.push('codice sede e matricola INPS');
+  var css = 'body{font:12px/1.35 Helvetica,Arial,sans-serif;color:#111;margin:18px auto;background:#fff;min-width:720px;max-width:820px}h1{font-size:18px;margin:0}h2{background:#2f8fb0;color:#fff;font-size:12px;margin:10px 0 0;padding:3px 6px;letter-spacing:.5px}' +
+    'table{border-collapse:collapse;width:100%}td,th{border:1px solid #9cc7d6;padding:4px 6px;height:18px;font-size:11.5px}th{background:#e3f1f6;font-weight:600;color:#245}td.n{text-align:right;font-family:Menlo,monospace;font-size:13px}' +
+    '.bx i{display:inline-block;width:15px;height:18px;border:1px solid #9cc7d6;margin-right:-1px;text-align:center;font-style:normal;font-family:Menlo,monospace;font-weight:600}.lab{color:#456;font-size:10px}.v{font-family:Menlo,monospace;font-weight:600;font-size:13px}' +
+    '.top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #2f8fb0;padding-bottom:6px}.saldo{font-size:16px;font-weight:700}.av{background:#fff4d6;border-left:4px solid #e0a000;padding:8px 10px;margin:10px 0}' +
+    '.guida{background:#eef6fa;padding:8px 10px;margin:0 0 12px;font-size:12px}.noprint button{font-size:14px;padding:6px 14px;margin-right:8px}@media print{.noprint{display:none}body{margin:8mm}}';
+  var o = '<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>F24 ' + dIt(data) + '</title><style>' + css + '</style></head><body>';
+  o += '<div class="noprint guida"><b>Come pagarlo:</b> nell\'home banking apri «F24 ordinario» e ricopia solo le parti compilate, oppure stampalo / salvalo in PDF. Conto corrente italiano intestato a te. ' +
+       '<br>Contiene: ' + esc(cosa.join(' · ')) + '<br><button onclick="print()">Stampa / salva PDF</button></div>';
+  if (manca.length) o += '<div class="av noprint">Mancano: ' + esc(manca.join('; ')) + '.</div>';
+  o += '<div class="top"><div><div class="lab">Agenzia delle Entrate</div><h1>MODELLO DI PAGAMENTO UNIFICATO</h1></div><div class="v">Mod. F24 · scadenza ' + dIt(data) + '</div></div>';
+  o += '<h2>CONTRIBUENTE</h2><table><tr><td style="width:22%"><span class="lab">CODICE FISCALE</span></td><td colspan="3">' + box(A.cf, 16) + '</td></tr>' +
+       '<tr><td><span class="lab">DATI ANAGRAFICI</span></td><td><span class="lab">cognome</span><br><span class="v">' + esc((A.cognome || '').toUpperCase()) + '</span></td><td colspan="2"><span class="lab">nome</span><br><span class="v">' + esc((A.nome || '').toUpperCase()) + '</span></td></tr>' +
+       '<tr><td></td><td><span class="lab">data di nascita</span><br>' + box(nas[2], 2) + ' ' + box(nas[1], 2) + ' ' + box(nas[0], 4) + '</td><td><span class="lab">sesso · comune di nascita</span><br><span class="v">' + esc(A.sesso || '') + ' · ' + esc((A.comuneNascita || '').toUpperCase()) + '</span></td><td><span class="lab">prov.</span><br>' + box(A.provNascita, 2) + '</td></tr>' +
+       '<tr><td><span class="lab">DOMICILIO FISCALE</span></td><td><span class="lab">comune</span><br><span class="v">' + esc((A.comune || '').toUpperCase()) + '</span></td><td><span class="lab">via e numero civico</span><br><span class="v">' + esc((A.via || '').toUpperCase()) + '</span></td><td><span class="lab">prov.</span><br>' + box(A.prov, 2) + '</td></tr></table>';
+  o += '<h2>SEZIONE ERARIO</h2><table><tr><th>codice tributo</th><th>rateazione / mese rif.</th><th>anno di riferimento</th><th>importi a debito versati</th><th>importi a credito compensati</th></tr>' +
+       E.map(function (r) { return '<tr><td class="v">' + r.cod + '</td><td class="v">' + esc(r.rat) + '</td><td class="v">' + r.anno + '</td><td class="n">' + n(r.imp) + '</td><td></td></tr>'; }).join('') + vuote(E, 3, 5) +
+       '<tr><th colspan="3" style="text-align:right">TOTALE A / B · SALDO (A-B)</th><td class="n"><b>' + n(tot(E)) + '</b></td><td class="n">' + (E.length ? '0,00' : '') + '</td></tr></table>';
+  o += '<h2>SEZIONE INPS</h2><table><tr><th>codice sede</th><th>causale contributo</th><th>matricola INPS / codice INPS</th><th>periodo da mm/aaaa</th><th>a mm/aaaa</th><th>importi a debito versati</th></tr>' +
+       I.map(function (r) { return '<tr><td class="v">' + esc(r.sede) + '</td><td class="v">' + r.causale + '</td><td class="v">' + esc(r.matricola) + '</td><td class="v">' + r.da + '</td><td class="v">' + r.a + '</td><td class="n">' + n(r.imp) + '</td></tr>'; }).join('') + vuote(I, 1, 6) +
+       '<tr><th colspan="5" style="text-align:right">TOTALE C · SALDO (C-D)</th><td class="n"><b>' + n(I.length ? tot(I) : '') + '</b></td></tr></table>';
+  o += '<h2>SEZIONE IMU E ALTRI TRIBUTI LOCALI</h2><table><tr><th>codice ente</th><th>codice tributo</th><th>rateazione</th><th>anno di riferimento</th><th>importi a debito versati</th></tr>' +
+       L.map(function (r) { return '<tr><td class="v">' + esc(r.ente) + '</td><td class="v">' + r.cod + '</td><td class="v">' + esc(r.rat) + '</td><td class="v">' + r.anno + '</td><td class="n">' + n(r.imp) + '</td></tr>'; }).join('') + vuote(L, 1, 5) +
+       '<tr><th colspan="4" style="text-align:right">TOTALE G · SALDO (G-H)</th><td class="n"><b>' + n(L.length ? tot(L) : '') + '</b></td></tr></table>';
+  o += '<h2>SALDO FINALE</h2><table><tr><td style="text-align:right">EURO</td><td class="n saldo" style="width:30%">' + n(tot(righe)) + '</td></tr></table>';
+  o += '<p class="lab" style="margin-top:10px">Preparato dall\'app Partita IVA (MT5 Fiscal Suite). Codici: IVA trimestrale 6031–6034, imposta sostitutiva forfettario 1790 (1° acconto) 1791 (2° acconto) 1792 (saldo), diritto camerale 3850 (codice ente = sigla provincia), INPS artigiani AF / commercianti CF.</p>';
+  return o + '</body></html>';
+}
+function apriF24(data) {
+  var w = window.open('', '_blank');
+  if (!w) { alert('Il browser ha bloccato la finestra: consenti i popup per questa pagina.'); return; }
+  w.document.open(); w.document.write(f24Html(data)); w.document.close();
 }
 function tabellaMesi(arr, riga, somma, head) {
   var out = '<table><tr>' + head + '</tr>', perM = {};
@@ -706,6 +797,10 @@ document.getElementById('docLater').addEventListener('change', function (e) {
   var file = e.target.files[0], s = S.spese.filter(function (x) { return x.id === docTarget; })[0];
   e.target.value = ''; if (!file || !s) return;
   DOCS.allega(s, file).then(save).catch(function (err) { alert(err.message || err); });
+});
+document.addEventListener('click', function (e) {
+  var f = e.target.closest && e.target.closest('[data-f24]');
+  if (f) apriF24(f.dataset.f24);
 });
 document.addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('[data-docopen],[data-docadd]');
@@ -765,6 +860,11 @@ document.getElementById('fAteco').addEventListener('submit', function (e) {
   e.preventDefault(); var f = e.target, c = num(f.coeff.value);
   if (!(c > 0 && c <= 100)) { alert('Coefficiente tra 1 e 100.'); return; }
   S.ateco.push({ codice: f.codice.value.trim(), descr: f.descr.value.trim(), coeff: c }); f.reset(); save();
+});
+document.getElementById('fAna').addEventListener('submit', function (e) {
+  e.preventDefault(); var f = e.target, A = {};
+  ANA_K.forEach(function (k) { var v = f[k].value.trim(); A[k] = /^(cf|provNascita|prov|cciaa)$/.test(k) ? v.toUpperCase() : v; });
+  S.anagrafica = A; save(); alert('Salvato.');
 });
 document.getElementById('fRegime').addEventListener('submit', function (e) {
   e.preventDefault(); var f = e.target;
