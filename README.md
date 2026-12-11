@@ -11,6 +11,7 @@ uniti in un'unica pagina iniziale. Tutto gira nel browser: nessun server, nessun
 | App | A cosa serve |
 |---|---|
 | **MT5 Fiscal Analyzer** (`analyzer.html`) | Legge i report `.xlsx` di MetaTrader 5 e prepara Quadro RT (plusvalenze, imposta 26%) e Quadro RW (giacenze conti esteri, IVAFE) per il commercialista |
+| **Partita IVA forfettaria** (`piva.html`, dalla v5.0) | Registro di corrispettivi e spese, IVA reverse charge sui fornitori UE, stima di imposta sostitutiva e INPS (artigiani, commercianti o gestione separata), limite ricavi rapportato al primo anno, scadenze F24 e voci del quadro LM. Dati solo in `localStorage` (`piva_v1`), copia di sicurezza in JSON |
 | **MQL5 Proventi Calculator** (`calculator.html`) | Interpreta la tabella Payments di MQL5 e calcola l'imponibile in euro da registrare nei corrispettivi (partita IVA), vendita per vendita |
 
 ## Il motore cambi (`fx.js`)

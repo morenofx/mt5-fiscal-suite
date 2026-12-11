@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
+<script src="fx.js?v=2026-12-11"></script>
+<style>
+  :root {
+    --bg: #0b0e14; --surface: #131720; --surface2: #1a1f2e;
+    --border: #252d3d; --text: #e2e8f0; --dim: #7c8db5; --muted: #4a5878;
+    --accent: #3b82f6; --green: #10b981; --gold: #f59e0b; --red: #ef4444; --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); color: var(--text); }
+  body {
+    font-family: -apple-system, system-ui, 'Segoe UI', sans-serif; line-height: 1.5; font-size: 15px;
+    display: flex; min-height: 100vh;
+  }
+  /* ---- barra laterale (desktop) / barra in basso (telefono) ---- */
+  nav#side {
+    width: 230px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+    padding: 28px 14px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  }
+  nav#side .brand { font-weight: 700; color: #fff; font-size: 17px; padding: 0 10px 4px; }
+  nav#side .brand small { display: block; color: var(--dim); font-weight: 400; font-size: 12px; }
+  nav#side a.back { display: block; color: var(--dim); font-size: 12px; padding: 0 10px 18px; text-decoration: none; }
+  nav#side button {
+    display: flex; justify-content: space-between; align-items: center; width: 100%;
+    background: none; border: 0; color: var(--dim); font: inherit; text-align: left;
+    padding: 10px; border-radius: 8px; cursor: pointer; margin-bottom: 2px;
+  }
+  nav#side button:hover { background: var(--surface2); color: var(--text); }
+  nav#side button.on { background: rgba(59,130,246,.15); color: #fff; }
+  nav#side button .n { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  nav#side button.on .n { color: var(--accent); }
+  main { flex: 1; padding: 36px 32px 60px; max-width: 1000px; min-width: 0; }
+  section.panel { display: none; }
+  section.panel.on { display: block; }
+  h1 { font-size: 24px; color: #fff; margin-bottom: 4px; }
+  .lead { color: var(--dim); font-size: 14px; margin-bottom: 22px; }
+  h2 { font-size: 16px; color: #fff; margin: 26px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .tile .k { color: var(--dim); font-size: 12px; }
+  .tile .v { font-size: 22px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .s { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .tile.gold .v { color: var(--gold); } .tile.green .v { color: var(--green); } .tile.red .v { color: var(--red); }
+  .bar { height: 8px; background: var(--surface2); border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  .bar i { display: block; height: 100%; background: var(--green); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 14px; }
+  form.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+  label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+  input, select, textarea {
+    width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 9px 10px; font: inherit; font-size: 16px;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .btn {
+    background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 14px;
+    font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .btn.ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .btn.small { padding: 5px 9px; font-size: 13px; font-weight: 500; }
+  .btn.del { background: none; color: var(--muted); border: 0; cursor: pointer; font-size: 16px; padding: 2px 6px; }
+  .btn.del:hover { color: var(--red); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--dim); font-weight: 500; font-size: 12px; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+  td { padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.month td { background: var(--surface2); color: #fff; font-weight: 600; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--border); color: var(--dim); margin-right: 4px; }
+  .tag.rc { color: var(--gold); border-color: rgba(245,158,11,.4); }
+  .tag.ask { color: var(--violet); border-color: rgba(167,139,250,.4); }
+  .tag.ok { color: var(--green); border-color: rgba(16,185,129,.4); }
+  .note { background: var(--surface2); border-left: 3px solid var(--gold); border-radius: 8px; padding: 12px 14px; font-size: 13px; color: var(--dim); margin: 12px 0; }
+  .note strong { color: var(--text); }
+  .calc td:first-child { color: var(--dim); }
+  .calc tr.tot td { color: #fff; font-weight: 700; border-top: 2px solid var(--border); }
+  .dl { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .empty { color: var(--muted); font-size: 14px; padding: 14px 0; }
+  .due { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .due .d { color: var(--dim); font-size: 13px; min-width: 96px; }
+  .due .w { flex: 1; }
+  .due .w small { display: block; color: var(--muted); font-size: 12px; }
+  .due.past { opacity: .45; }
+  .yearsel { display: inline-flex; gap: 6px; align-items: center; margin-bottom: 18px; }
+  .yearsel select { width: auto; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 12px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .scroll { overflow-x: auto; }
+
+  @media (max-width: 760px) {
+    body { display: block; }
+    nav#side {
+      position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(8px + env(safe-area-inset-bottom)) !important;
+      width: auto; height: auto; padding: 6px; border: 1px solid var(--border); border-radius: 14px;
+      display: flex; gap: 2px; overflow-x: auto; z-index: 10; box-shadow: 0 8px 30px rgba(0,0,0,.5);
+    }
+    nav#side .brand, nav#side a.back { display: none; }
+    nav#side button { width: auto; flex: 1 0 auto; justify-content: center; font-size: 11.5px; padding: 10px 5px; margin: 0; }
+    nav#side button .n { display: none; }
+    main { padding: calc(28px + env(safe-area-inset-top)) 14px calc(110px + env(safe-area-inset-bottom)); }
+    td, th { padding: 7px 4px; }
+  }
+</style>
+</head>
+<body>
+
+<nav id="side">
+  <div class="brand">📒 Partita IVA<small>regime forfettario</small></div>
+  <a class="back" href="index.html">← MT5 Fiscal Suite</a>
+  <button data-p="riepilogo" class="on">Riepilogo</button>
+  <button data-p="vendite">Vendite <span class="n" id="nVendite"></span></button>
+  <button data-p="spese">Spese <span class="n" id="nSpese"></span></button>
+  <button data-p="tasse">Tasse</button>
+  <button data-p="scadenze">Scadenze <span class="n" id="nScad"></span></button>
+  <button data-p="impostazioni">Impostazioni</button>
+</nav>
+
+<main>
+  <div class="yearsel"><label for="anno" style="margin:0">Anno</label><select id="anno"></select></div>
+
+  <!-- ======================= RIEPILOGO ======================= -->
+  <section class="panel on" id="p-riepilogo">
+    <h1>Riepilogo</h1>
+    <p class="lead">Quanto hai incassato, quanto ti resta prima del limite e quanto mettere da parte per le tasse.</p>
+    <div id="setupWarn"></div>
+    <div class="grid" id="tiles"></div>
+    <h2>Incassi per attività</h2>
+    <div class="card scroll" id="perAteco"></div>
+    <h2>Prossime scadenze</h2>
+    <div class="card" id="nextDue"></div>
+  </section>
+
+  <!-- ======================= VENDITE ======================= -->
+  <section class="panel" id="p-vendite">
+    <h1>Vendite (corrispettivi)</h1>
+    <p class="lead">Ogni incasso, con l'attività a cui appartiene. Importo = totale pagato dal cliente, in euro.</p>
+    <div class="card">
+      <form class="row" id="fVendita">
+        <div><label>Data</label><input type="date" name="data" required></div>
+        <div><label>Attività (ATECO)</label><select name="ateco" required></select></div>
+        <div><label>Importo €</label><input name="importo" inputmode="decimal" placeholder="0,00" required></div>
+        <div style="grid-column: span 2"><label>Descrizione</label><input name="descr" placeholder="es. Vendita 2 T-shirt: Dresden"></div>
+        <div><button class="btn" type="submit">Aggiungi</button></div>
+      </form>
+    </div>
+    <div class="card scroll" id="listVendite"></div>
+    <div class="dl">
+      <button class="btn ghost small" id="csvVendite">Scarica registro CSV</button>
+      <button class="btn ghost small" id="impVenditeBtn">Importa CSV</button>
+      <input type="file" id="impVendite" accept=".csv,text/csv" hidden>
+    </div>
+    <p class="hint">Importa CSV: colonne data;ateco;importo;descrizione (data gg/mm/aaaa o aaaa-mm-gg, importo con la virgola).</p>
+  </section>
+
+  <!-- ======================= SPESE ======================= -->
+  <section class="panel" id="p-spese">
+    <h1>Spese della partita IVA</h1>
+    <p class="lead">Nel forfettario le spese non abbassano le tasse. Si registrano per l'IVA: sulle fatture di fornitori UE intestate alla tua partita IVA l'IVA la versi tu (reverse charge).</p>
+    <div class="card">
+      <form class="row" id="fSpesa">
+        <div><label>Data documento</label><input type="date" name="data" required></div>
+        <div><label>Fornitore</label><input name="fornitore" list="fornitoriList" required placeholder="es. Etsy Ireland UC"></div>
+        <div><label>Paese del fornitore</label>
+          <select name="paese"><option value="UE">UE (non Italia)</option><option value="IT">Italia</option><option value="EXTRA">Fuori UE</option></select></div>
+        <div><label>La tua P.IVA è sulla fattura?</label>
+          <select name="piva"><option value="si">Sì</option><option value="no">No</option></select></div>
+        <div><label>Cosa compri</label>
+          <select name="natura"><option value="servizio">Servizio (commissioni, abbonamenti)</option><option value="bene">Bene (merce)</option></select></div>
+        <div><label>Importo</label><input name="importo" inputmode="decimal" placeholder="0,00" required></div>
+        <div><label>Valuta</label><select name="valuta"><option>EUR</option><option>USD</option><option>GBP</option></select></div>
+        <div><label>Attività (ATECO)</label><select name="ateco"></select></div>
+        <div style="grid-column: span 2"><label>Oggetto</label><input name="oggetto" placeholder="es. Commissioni Etsy novembre"></div>
+        <div><button class="btn" type="submit">Aggiungi</button></div>
+      </form>
+      <datalist id="fornitoriList"></datalist>
+    </div>
+    <div class="grid" id="speseTiles" style="margin-bottom:14px"></div>
+    <div class="card scroll" id="listSpese"></div>
+    <div class="dl">
+      <button class="btn ghost small" id="csvSpese">Scarica spese CSV</button>
+    </div>
+  </section>
+
+  <!-- ======================= TASSE ======================= -->
+  <section class="panel" id="p-tasse">
+    <h1>Tasse dell'anno</h1>
+    <p class="lead">Stima di imposta sostitutiva e contributi INPS, passaggio per passaggio. I numeri vanno nel quadro LM della dichiarazione.</p>
+    <div class="card scroll" id="calcTasse"></div>
+    <div class="card">
+      <form class="row" id="fContrib">
+        <div style="grid-column: span 2"><label>Contributi INPS versati NELL'ANNO scelto (si deducono da qui)</label><input name="versati" inputmode="decimal" placeholder="0,00"></div>
+        <div><button class="btn ghost" type="submit">Salva</button></div>
+      </form>
+      <p class="hint">Si deduce quello che hai pagato davvero in quell'anno solare, anche se si riferisce all'anno prima.</p>
+    </div>
+    <h2>Per il quadro LM</h2>
+    <div class="card scroll" id="quadroLM"></div>
+    <div class="note"><strong>È una stima.</strong> Le regole sono quelle del forfettario (reddito = incassi × coefficiente, contributi dedotti per cassa, imposta 5% o 15%) e i valori INPS dell'anno sono in Impostazioni. Acconti, crediti e casi particolari li conferma chi firma la dichiarazione.</div>
+  </section>
+
+  <!-- ======================= SCADENZE ======================= -->
+  <section class="panel" id="p-scadenze">
+    <h1>Scadenze</h1>
+    <p class="lead">Le date dell'anno scelto. Se una cade di sabato o domenica slitta al lunedì: la data mostrata è già spostata.</p>
+    <div class="card" id="listScad"></div>
+    <div class="note"><strong>Date da controllare ogni anno.</strong> Rate INPS: Cassetto previdenziale. IVA del reverse charge: codice tributo e termine da confermare con il professionista prima del primo pagamento.</div>
+  </section>
+
+  <!-- ======================= IMPOSTAZIONI ======================= -->
+  <section class="panel" id="p-impostazioni">
+    <h1>Impostazioni</h1>
+    <p class="lead">I dati della tua partita IVA. Restano solo su questo dispositivo.</p>
+    <div class="card">
+      <h2 style="margin-top:0">Attività (codici ATECO)</h2>
+      <div id="listAteco"></div>
+      <form class="row" id="fAteco" style="margin-top:10px">
+        <div><label>Codice</label><input name="codice" placeholder="58.29.00" required></div>
+        <div style="grid-column: span 2"><label>Descrizione</label><input name="descr" placeholder="Edizione di altri software"></div>
+        <div><label>Coefficiente %</label><input name="coeff" inputmode="decimal" placeholder="67" required></div>
+        <div><button class="btn ghost" type="submit">Aggiungi attività</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Regime e INPS</h2>
+      <form class="row" id="fRegime">
+        <div><label>Inizio attività</label><input type="date" name="inizio"></div>
+        <div><label>Imposta sostitutiva</label><select name="aliquota"><option value="5">5% (primi 5 anni)</option><option value="15">15%</option></select></div>
+        <div><label>Fine del 5% (ultimo anno)</label><input name="fine5" inputmode="numeric" placeholder="2030"></div>
+        <div><label>Cassa INPS</label><select name="cassa"><option value="artigiani">Artigiani</option><option value="commercianti">Commercianti</option><option value="separata">Gestione separata</option></select></div>
+        <div><label>Riduzione 35% forfettari</label><select name="rid35"><option value="no">No</option><option value="si">Sì</option></select></div>
+        <div><label>Limite ricavi annuo €</label><input name="limite" inputmode="decimal" placeholder="85000"></div>
+        <div><button class="btn ghost" type="submit">Salva</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Valori INPS per anno</h2>
+      <p class="hint" style="margin:0 0 10px">Dalla circolare INPS di inizio anno. Il fisso comprende la maternità.</p>
+      <div class="scroll" id="listInps"></div>
+      <form class="row" id="fInps" style="margin-top:10px">
+        <div><label>Anno</label><input name="anno" inputmode="numeric" required></div>
+        <div><label>Reddito minimale €</label><input name="minimale" inputmode="decimal" required></div>
+        <div><label>Contributo fisso annuo €</label><input name="fisso" inputmode="decimal" required></div>
+        <div><label>Aliquota oltre minimale %</label><input name="aliq" inputmode="decimal" required></div>
+        <div><label>Gestione separata %</label><input name="gs" inputmode="decimal" placeholder="26,07"></div>
+        <div><button class="btn ghost" type="submit">Salva anno</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Copia di sicurezza</h2>
+      <p class="hint" style="margin:0 0 10px">Salvala in iCloud. Per spostare i dati su un altro dispositivo: scarica qui, carica là.</p>
+      <div class="dl" style="margin-top:0">
+        <button class="btn ghost small" id="bkSave">Scarica copia</button>
+        <button class="btn ghost small" id="bkLoadBtn">Carica copia</button>
+        <input type="file" id="bkLoad" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </section>
+
+  <footer><span id="suiteLabel"></span> · i dati restano su questo dispositivo</footer>
+</main>
+
+<script>
+'use strict';
+/* =========================================================================
+   Partita IVA forfettaria — registro vendite, spese, tasse e scadenze.
+   Dati SOLO in localStorage (chiave piva_v1). Nel codice nessun dato
+   personale: ATECO, date e importi si inseriscono in Impostazioni.
+   ========================================================================= */
+var KEY = 'piva_v1';
+var MESI = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+
+// Valori INPS predefiniti (circolare INPS 14/2026). Modificabili in Impostazioni.
+var INPS_DEFAULT = {
+  '2026': { minimale: 18808, fissoArt: 4521.36, fissoComm: 4611.64, aliqArt: 24, aliqComm: 24.48, gs: 26.07 }
+};
+
+function blank() {
+  return { v: 1, ateco: [], vendite: [], spese: [], versati: {},
+    regime: { inizio: '', aliquota: 5, fine5: '', cassa: 'artigiani', rid35: 'no', limite: 85000 },
+    inps: {} };
+}
+var S;
+try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch (e) { S = blank(); }
+S = Object.assign(blank(), S);
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); render(); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+/* ---------- numeri ---------- */
+function num(s) {
+  if (typeof s === 'number') return s;
+  s = String(s || '').trim().replace(/\s|€/g, '');
+  if (!s) return NaN;
+  if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+  return parseFloat(s);
+}
+function eur(n, dec) {
+  if (n == null || isNaN(n)) return '—';
+  // Formato italiano a mano: toLocaleString non mette il punto sui numeri a 4 cifre.
+  var d = dec == null ? 2 : dec, neg = n < 0, p = Math.abs(n).toFixed(d).split('.');
+  return (neg ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (d ? ',' + p[1] : '') + ' €';
+}
+function r2(n) { return Math.round(n * 100) / 100; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function dIt(iso) { if (!iso) return ''; var p = iso.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+function isoFrom(s) {
+  s = String(s || '').trim();
+  var m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  return '';
+}
+function year() { return parseInt(document.getElementById('anno').value, 10); }
+function atecoOf(code) { return S.ateco.filter(function (a) { return a.codice === code; })[0]; }
+
+/* ---------- regole ---------- */
+// Data che cade nel weekend: slitta al lunedi'.
+function lavorativo(iso) {
+  var d = new Date(iso + 'T12:00:00');
+  var g = d.getDay();
+  if (g === 6) d.setDate(d.getDate() + 2);
+  if (g === 0) d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+function inpsAnno(y) {
+  var c = S.regime.cassa;
+  var u = S.inps[y];
+  if (u) return u;
+  var d = INPS_DEFAULT[y] || INPS_DEFAULT[Object.keys(INPS_DEFAULT).sort().pop()];
+  var guess = !INPS_DEFAULT[y];
+  return { minimale: d.minimale, fisso: c === 'commercianti' ? d.fissoComm : d.fissoArt,
+           aliq: c === 'commercianti' ? d.aliqComm : d.aliqArt, gs: d.gs, stimato: guess };
+}
+// Mesi di attivita' nell'anno: dal mese di inizio compreso.
+function mesiAttivi(y) {
+  var ini = S.regime.inizio;
+  if (!ini) return 12;
+  var yi = parseInt(ini.slice(0, 4), 10), mi = parseInt(ini.slice(5, 7), 10);
+  if (y < yi) return 0;
+  if (y > yi) return 12;
+  return 13 - mi;
+}
+function giorniAttivi(y) {
+  var ini = S.regime.inizio;
+  var fine = new Date(y, 11, 31), inizio = new Date(y, 0, 1);
+  var tot = Math.round((fine - inizio) / 864e5) + 1;
+  if (!ini || parseInt(ini.slice(0, 4), 10) !== y) return { g: tot, tot: tot };
+  var di = new Date(ini + 'T00:00:00');
+  return { g: Math.round((fine - di) / 864e5) + 1, tot: tot };
+}
+function spesaEur(s) {
+  if (s.valuta === 'EUR') return { eur: s.importo, nota: '' };
+  var r = (typeof FX !== 'undefined') ? FX.usdToEur(s.importo, s.data, s.valuta) : { eur: null };
+  if (r.eur == null) return { eur: null, nota: 'cambio BCE non ancora scaricato' };
+  return { eur: r2(r.eur), nota: 'cambio BCE ' + r.rate.toFixed(4) + ' del ' + dIt(r.refDate) };
+}
+// Reverse charge: fornitore UE, fattura intestata alla P.IVA.
+// Servizio -> IVA 22% da versare. Bene -> caso da chiedere (soglia acquisti intra-UE).
+function rcOf(s) {
+  if (s.paese !== 'UE' || s.piva !== 'si') return null;
+  return s.natura === 'bene' ? 'ask' : 'rc';
+}
+function calcolo(y) {
+  var v = S.vendite.filter(function (x) { return x.data.slice(0, 4) == y; });
+  var perA = {};
+  v.forEach(function (x) { perA[x.ateco] = (perA[x.ateco] || 0) + x.importo; });
+  var righe = Object.keys(perA).map(function (c) {
+    var a = atecoOf(c) || { codice: c, descr: '(attività non in Impostazioni)', coeff: 0 };
+    return { codice: c, descr: a.descr, coeff: a.coeff, ricavi: r2(perA[c]), reddito: r2(perA[c] * a.coeff / 100) };
+  });
+  var ricavi = r2(righe.reduce(function (t, r) { return t + r.ricavi; }, 0));
+  var lordo = r2(righe.reduce(function (t, r) { return t + r.reddito; }, 0));
+  var versati = S.versati[y] || 0;
+  var netto = Math.max(0, r2(lordo - versati));
+  var fine5 = parseInt(S.regime.fine5, 10);
+  var aliq = (S.regime.aliquota == 5 && (!fine5 || y <= fine5)) ? 5 : 15;
+  var imposta = r2(netto * aliq / 100);
+  // INPS di competenza dell'anno
+  var I = inpsAnno(y), mesi = mesiAttivi(y), inps = {};
+  var rid = S.regime.rid35 === 'si' ? 0.65 : 1;
+  if (S.regime.cassa === 'separata') {
+    inps = { fisso: 0, eccedente: r2(lordo * I.gs / 100), mesi: mesi, minimaleQuota: 0 };
+  } else {
+    var minQ = r2(I.minimale * mesi / 12);
+    inps = { fisso: r2(I.fisso * mesi / 12 * rid), mesi: mesi, minimaleQuota: minQ,
+             eccedente: r2(Math.max(0, lordo - minQ) * I.aliq / 100 * rid) };
+  }
+  inps.totale = r2(inps.fisso + inps.eccedente);
+  var g = giorniAttivi(y);
+  var limite = r2((num(S.regime.limite) || 85000) * g.g / g.tot);
+  var spese = S.spese.filter(function (x) { return x.data.slice(0, 4) == y; });
+  var speseTot = 0, ivaRc = 0, ask = 0, mancano = 0;
+  spese.forEach(function (s) {
+    var e = spesaEur(s).eur;
+    if (e == null) { mancano++; return; }
+    speseTot += e;
+    var k = rcOf(s);
+    if (k === 'rc') ivaRc += e * 0.22;
+    if (k === 'ask') ask++;
+  });
+  return { righe: righe, ricavi: ricavi, lordo: lordo, versati: versati, netto: netto, aliq: aliq, imposta: imposta,
+           inps: inps, I: I, limite: limite, giorni: g, spese: r2(speseTot), ivaRc: r2(ivaRc), ask: ask, mancano: mancano,
+           nVendite: v.length, nSpese: spese.length, accantona: r2(imposta + inps.totale) };
+}
+function scadenze(y) {
+  var L = [];
+  var c = calcolo(y), cPrev = calcolo(y - 1);
+  var inizioY = S.regime.inizio ? parseInt(S.regime.inizio.slice(0, 4), 10) : null;
+  function add(iso, cosa, dett, imp) { L.push({ data: lavorativo(iso), cosa: cosa, dett: dett || '', imp: imp }); }
+  if (S.regime.cassa !== 'separata' && (!inizioY || y >= inizioY)) {
+    // Rata = fisso di competenza (gia' rapportato ai mesi e alla riduzione) diviso 4.
+    var rata = r2(c.inps.fisso / 4);
+    var nota = y === inizioY ? 'F24 dal Cassetto previdenziale · primo anno: l\'INPS può chiedere gli arretrati in un colpo solo' : 'F24 dal Cassetto previdenziale';
+    add(y + '-05-16', 'INPS: 1ª rata contributi fissi ' + y, nota, rata);
+    add(y + '-08-20', 'INPS: 2ª rata contributi fissi ' + y, nota, rata);
+    add(y + '-11-16', 'INPS: 3ª rata contributi fissi ' + y, nota, rata);
+    add((y + 1) + '-02-16', 'INPS: 4ª rata contributi fissi ' + y, nota, rata);
+  }
+  if (!inizioY || y > inizioY) {
+    add(y + '-06-30', 'Saldo ' + (y - 1) + ' e 1° acconto ' + y, 'Imposta sostitutiva + INPS oltre il minimale. Stima saldo ' + (y - 1) + ': ' + eur(cPrev.imposta + cPrev.inps.eccedente), null);
+    add(y + '-06-30', 'Diritto camerale ' + y, 'Camera di commercio, F24', null);
+    add(y + '-10-31', 'Dichiarazione Redditi PF (anno ' + (y - 1) + ')', 'Quadro LM + RT/RW, invio telematico', null);
+    add(y + '-11-30', '2° acconto ' + y, 'Imposta sostitutiva + INPS oltre il minimale', null);
+  }
+  // IVA reverse charge per mese delle fatture
+  var perM = {};
+  S.spese.forEach(function (s) {
+    if (s.data.slice(0, 4) != y || rcOf(s) !== 'rc') return;
+    var e = spesaEur(s).eur; if (e == null) return;
+    var m = parseInt(s.data.slice(5, 7), 10);
+    perM[m] = (perM[m] || 0) + e * 0.22;
+  });
+  Object.keys(perM).forEach(function (m) {
+    m = parseInt(m, 10);
+    var yy = m === 12 ? y + 1 : y, mm = m === 12 ? 1 : m + 1;
+    add(yy + '-' + ('0' + mm).slice(-2) + '-16', 'IVA reverse charge di ' + MESI[m - 1].toLowerCase(),
+        'Integrazione TD17 sul portale Fatture e Corrispettivi + F24 (termine da confermare)', r2(perM[m]));
+  });
+  return L.sort(function (a, b) { return a.data < b.data ? -1 : 1; });
+}
+
+/* ---------- render ---------- */
+function opzioniAteco(sel) {
+  sel.innerHTML = S.ateco.length ? S.ateco.map(function (a) {
+    return '<option value="' + esc(a.codice) + '">' + esc(a.codice + ' — ' + a.descr) + '</option>'; }).join('')
+    : '<option value="">Aggiungi prima un\'attività in Impostazioni</option>';
+}
+function render() {
+  var y = year(), c = calcolo(y), oggi = new Date().toISOString().slice(0, 10);
+  document.getElementById('nVendite').textContent = c.nVendite || '';
+  document.getElementById('nSpese').textContent = c.nSpese || '';
+  document.querySelectorAll('select[name=ateco]').forEach(function (s) { var v = s.value; opzioniAteco(s); if (v) s.value = v; });
+
+  // --- riepilogo
+  var warn = [];
+  if (!S.ateco.length) warn.push('Aggiungi le tue attività (codice ATECO e coefficiente) in Impostazioni.');
+  if (!S.regime.inizio) warn.push('Inserisci la data di inizio attività in Impostazioni: serve per i mesi INPS e il limite ricavi del primo anno.');
+  if (inpsAnno(y).stimato) warn.push('Valori INPS ' + y + ' non ancora inseriti: uso quelli dell\'ultimo anno noto.');
+  document.getElementById('setupWarn').innerHTML = warn.map(function (w) { return '<div class="note">' + esc(w) + '</div>'; }).join('');
+  var pct = c.limite ? Math.min(100, c.ricavi / c.limite * 100) : 0;
+  document.getElementById('tiles').innerHTML =
+    '<div class="tile green"><div class="k">Incassi ' + y + '</div><div class="v">' + eur(c.ricavi, 0) + '</div><div class="s">' + c.nVendite + ' vendite</div></div>' +
+    '<div class="tile"><div class="k">Puoi incassare ancora</div><div class="v">' + eur(Math.max(0, c.limite - c.ricavi), 0) + '</div><div class="s">limite ' + y + ': ' + eur(c.limite, 0) + (c.giorni.g < c.giorni.tot ? ' (rapportato a ' + c.giorni.g + ' giorni)' : '') + '</div><div class="bar"><i style="width:' + pct.toFixed(1) + '%"></i></div></div>' +
+    '<div class="tile gold"><div class="k">Da mettere da parte per il ' + y + '</div><div class="v">' + eur(c.accantona, 0) + '</div><div class="s">imposta ' + eur(c.imposta, 0) + ' + INPS ' + eur(c.inps.totale, 0) + '</div></div>' +
+    '<div class="tile' + (c.ivaRc ? ' red' : '') + '"><div class="k">IVA reverse charge ' + y + '</div><div class="v">' + eur(c.ivaRc, 0) + '</div><div class="s">sulle spese UE con la tua P.IVA' + (c.ask ? ' · ' + c.ask + ' acquisti di beni da chiedere' : '') + '</div></div>';
+  document.getElementById('perAteco').innerHTML = c.righe.length ?
+    '<table><tr><th>Attività</th><th class="num">Incassi</th><th class="num">Coeff.</th><th class="num">Reddito</th></tr>' +
+    c.righe.map(function (r) { return '<tr><td>' + esc(r.codice) + '<br><small style="color:var(--muted)">' + esc(r.descr) + '</small></td><td class="num">' + eur(r.ricavi) + '</td><td class="num">' + r.coeff + '%</td><td class="num">' + eur(r.reddito) + '</td></tr>'; }).join('') +
+    '</table>' : '<div class="empty">Nessuna vendita nel ' + y + '.</div>';
+  var sc = scadenze(y).concat(scadenze(y + 1)).filter(function (s) { return s.data >= oggi; }).slice(0, 4);
+  document.getElementById('nextDue').innerHTML = sc.length ? sc.map(dueHtml).join('') : '<div class="empty">Nessuna scadenza in arrivo.</div>';
+
+  // --- vendite
+  var V = S.vendite.filter(function (x) { return x.data.slice(0, 4) == y; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+  document.getElementById('listVendite').innerHTML = V.length ? tabellaMesi(V, function (x) {
+    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.descr) + '<br><span class="tag">' + esc(x.ateco) + '</span></td><td class="num">' + eur(x.importo) + '</td><td><button class="btn del" data-del="vendite" data-id="' + x.id + '" title="Elimina">×</button></td>';
+  }, function (arr) { return arr.reduce(function (t, x) { return t + x.importo; }, 0); }, '<th>Data</th><th>Descrizione</th><th class="num">Importo</th><th></th>')
+    : '<div class="empty">Nessuna vendita nel ' + y + '.</div>';
+
+  // --- spese
+  var SP = S.spese.filter(function (x) { return x.data.slice(0, 4) == y; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+  document.getElementById('speseTiles').innerHTML =
+    '<div class="tile"><div class="k">Spese ' + y + '</div><div class="v">' + eur(c.spese, 0) + '</div><div class="s">' + c.nSpese + ' documenti' + (c.mancano ? ' · ' + c.mancano + ' senza cambio' : '') + '</div></div>' +
+    '<div class="tile gold"><div class="k">IVA da versare (reverse charge)</div><div class="v">' + eur(c.ivaRc) + '</div><div class="s">22% sui servizi UE con la tua P.IVA</div></div>';
+  document.getElementById('listSpese').innerHTML = SP.length ? tabellaMesi(SP, function (x) {
+    var e = spesaEur(x), k = rcOf(x);
+    var tag = k === 'rc' ? '<span class="tag rc">reverse charge · IVA ' + (e.eur == null ? '?' : eur(e.eur * 0.22)) + '</span>'
+            : k === 'ask' ? '<span class="tag ask">bene UE: chiedere</span>'
+            : '<span class="tag ok">niente IVA da versare</span>';
+    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.oggetto || '') + '<br><small style="color:var(--muted)">' + esc(x.fornitore) + '</small><br>' + tag + '</td><td class="num">' +
+      (x.valuta !== 'EUR' ? eur(x.importo).replace(' €', '') + ' ' + x.valuta + '<br><small style="color:var(--muted)">' + (e.eur == null ? e.nota : eur(e.eur)) + '</small>' : eur(x.importo)) +
+      '</td><td><button class="btn del" data-del="spese" data-id="' + x.id + '" title="Elimina">×</button></td>';
+  }, function (arr) { return arr.reduce(function (t, x) { var e = spesaEur(x).eur; return t + (e || 0); }, 0); }, '<th>Data</th><th>Oggetto</th><th class="num">Importo</th><th></th>')
+    : '<div class="empty">Nessuna spesa nel ' + y + '.</div>';
+  var forn = {}; S.spese.forEach(function (s) { forn[s.fornitore] = 1; });
+  document.getElementById('fornitoriList').innerHTML = Object.keys(forn).map(function (f) { return '<option value="' + esc(f) + '">'; }).join('');
+
+  // --- tasse
+  var I = c.I, rid = S.regime.rid35 === 'si';
+  var rows = [];
+  c.righe.forEach(function (r) { rows.push(['Incassi ' + r.codice + ' × ' + r.coeff + '%', eur(r.ricavi) + ' → ' + eur(r.reddito)]); });
+  rows.push(['Reddito lordo', eur(c.lordo)]);
+  rows.push(['− Contributi INPS versati nel ' + y, eur(c.versati)]);
+  rows.push(['Reddito netto', eur(c.netto)]);
+  rows.push(['Imposta sostitutiva ' + c.aliq + '%', eur(c.imposta)]);
+  if (S.regime.cassa === 'separata') {
+    rows.push(['INPS gestione separata ' + I.gs + '% sul reddito lordo', eur(c.inps.eccedente)]);
+  } else {
+    rows.push(['INPS fissi: ' + eur(I.fisso) + ' × ' + c.inps.mesi + '/12' + (rid ? ' × 65%' : ''), eur(c.inps.fisso)]);
+    rows.push(['INPS oltre il minimale (' + eur(c.inps.minimaleQuota, 0) + '): ' + I.aliq + '%' + (rid ? ' × 65%' : ''), eur(c.inps.eccedente)]);
+  }
+  document.getElementById('calcTasse').innerHTML = '<table class="calc">' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td class="num">' + r[1] + '</td></tr>'; }).join('') +
+    '<tr class="tot"><td>Totale di competenza ' + y + '</td><td class="num">' + eur(c.accantona) + '</td></tr></table>';
+  document.querySelector('#fContrib [name=versati]').value = S.versati[y] ? String(S.versati[y]).replace('.', ',') : '';
+  document.getElementById('quadroLM').innerHTML = c.righe.length ?
+    '<table><tr><th>Voce</th><th>Codice ATECO</th><th class="num">Coeff.</th><th class="num">Ricavi</th><th class="num">Reddito</th></tr>' +
+    c.righe.map(function (r) { return '<tr><td>Attività</td><td>' + esc(r.codice) + '</td><td class="num">' + r.coeff + '%</td><td class="num">' + eur(r.ricavi) + '</td><td class="num">' + eur(r.reddito) + '</td></tr>'; }).join('') +
+    '<tr><td colspan="4">Reddito lordo</td><td class="num">' + eur(c.lordo) + '</td></tr>' +
+    '<tr><td colspan="4">Contributi previdenziali dedotti</td><td class="num">' + eur(c.versati) + '</td></tr>' +
+    '<tr><td colspan="4">Reddito netto</td><td class="num">' + eur(c.netto) + '</td></tr>' +
+    '<tr><td colspan="4">Imposta sostitutiva (' + c.aliq + '%)</td><td class="num">' + eur(c.imposta) + '</td></tr></table>' +
+    '<p class="hint">I numeri dei righi del quadro LM vanno letti sul modello dell\'anno: qui ci sono le voci e gli importi.</p>'
+    : '<div class="empty">Nessun incasso nel ' + y + '.</div>';
+
+  // --- scadenze
+  var L = scadenze(y);
+  document.getElementById('nScad').textContent = L.filter(function (s) { return s.data >= oggi; }).length || '';
+  document.getElementById('listScad').innerHTML = L.length ? L.map(dueHtml).join('') : '<div class="empty">Nessuna scadenza per il ' + y + '.</div>';
+
+  // --- impostazioni
+  document.getElementById('listAteco').innerHTML = S.ateco.length ? '<table><tr><th>Codice</th><th>Descrizione</th><th class="num">Coeff.</th><th></th></tr>' +
+    S.ateco.map(function (a, i) { return '<tr><td>' + esc(a.codice) + '</td><td>' + esc(a.descr) + '</td><td class="num">' + a.coeff + '%</td><td><button class="btn del" data-delateco="' + i + '">×</button></td></tr>'; }).join('') + '</table>'
+    : '<div class="empty">Nessuna attività.</div>';
+  var fR = document.getElementById('fRegime');
+  ['inizio', 'aliquota', 'fine5', 'cassa', 'rid35', 'limite'].forEach(function (k) { fR[k].value = S.regime[k] == null ? '' : S.regime[k]; });
+  var anni = {}; Object.keys(INPS_DEFAULT).forEach(function (k) { anni[k] = 1; }); Object.keys(S.inps).forEach(function (k) { anni[k] = 1; });
+  document.getElementById('listInps').innerHTML = '<table><tr><th>Anno</th><th class="num">Minimale</th><th class="num">Fisso annuo</th><th class="num">Aliquota</th><th class="num">Gest. sep.</th><th></th></tr>' +
+    Object.keys(anni).sort().map(function (k) { var v = inpsAnno(k); return '<tr><td>' + k + '</td><td class="num">' + eur(v.minimale, 0) + '</td><td class="num">' + eur(v.fisso) + '</td><td class="num">' + v.aliq + '%</td><td class="num">' + v.gs + '%</td><td>' + (S.inps[k] ? '<span class="tag ok">tuo</span>' : '<span class="tag">predefinito</span>') + '</td></tr>'; }).join('') + '</table>';
+}
+function dueHtml(s) {
+  var oggi = new Date().toISOString().slice(0, 10);
+  return '<div class="due' + (s.data < oggi ? ' past' : '') + '"><div class="d">' + dIt(s.data) + '</div><div class="w">' + esc(s.cosa) + '<small>' + esc(s.dett) + '</small></div><div class="num">' + (s.imp != null ? eur(s.imp) : '') + '</div></div>';
+}
+function tabellaMesi(arr, riga, somma, head) {
+  var out = '<table><tr>' + head + '</tr>', perM = {};
+  arr.forEach(function (x) { var m = x.data.slice(0, 7); (perM[m] = perM[m] || []).push(x); });
+  Object.keys(perM).sort().reverse().forEach(function (m) {
+    out += '<tr class="month"><td colspan="2">' + MESI[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4) + '</td><td class="num">' + eur(somma(perM[m])) + '</td><td></td></tr>';
+    perM[m].forEach(function (x) { out += '<tr>' + riga(x) + '</tr>'; });
+  });
+  return out + '</table>';
+}
+
+/* ---------- eventi ---------- */
+document.querySelectorAll('nav#side button').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.querySelectorAll('nav#side button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    document.querySelectorAll('section.panel').forEach(function (p) { p.classList.toggle('on', p.id === 'p-' + b.dataset.p); });
+    window.scrollTo(0, 0);
+  });
+});
+document.getElementById('anno').addEventListener('change', render);
+
+document.getElementById('fVendita').addEventListener('submit', function (e) {
+  e.preventDefault(); var f = e.target, imp = num(f.importo.value);
+  if (!f.ateco.value) { alert('Aggiungi prima un\'attività in Impostazioni.'); return; }
+  if (!(imp > 0)) { alert('Importo non valido.'); return; }
+  S.vendite.push({ id: uid(), data: f.data.value, ateco: f.ateco.value, importo: r2(imp), descr: f.descr.value.trim() });
+  f.importo.value = ''; f.descr.value = ''; save();
+});
+document.getElementById('fSpesa').addEventListener('submit', function (e) {
+  e.preventDefault(); var f = e.target, imp = num(f.importo.value);
+  if (!(imp > 0)) { alert('Importo non valido.'); return; }
+  var s = { id: uid(), data: f.data.value, fornitore: f.fornitore.value.trim(), paese: f.paese.value, piva: f.piva.value,
+            natura: f.natura.value, importo: r2(imp), valuta: f.valuta.value, ateco: f.ateco.value, oggetto: f.oggetto.value.trim() };
+  S.spese.push(s); f.importo.value = ''; f.oggetto.value = ''; save();
+  if (s.valuta !== 'EUR' && typeof FX !== 'undefined') caricaCambi([parseInt(s.data.slice(0, 4), 10)], [s.valuta]);
+});
+// Compilando il fornitore, riprende paese/P.IVA/natura dall'ultima spesa uguale.
+document.querySelector('#fSpesa [name=fornitore]').addEventListener('change', function (e) {
+  var f = e.target.form, last = S.spese.filter(function (s) { return s.fornitore === e.target.value.trim(); }).pop();
+  if (last) ['paese', 'piva', 'natura', 'valuta', 'ateco'].forEach(function (k) { f[k].value = last[k]; });
+});
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  if (t.dataset.del) {
+    if (!confirm('Eliminare questa riga?')) return;
+    S[t.dataset.del] = S[t.dataset.del].filter(function (x) { return x.id !== t.dataset.id; }); save();
+  }
+  if (t.dataset.delateco != null) {
+    if (!confirm('Eliminare questa attività? Le vendite restano ma perdono il coefficiente.')) return;
+    S.ateco.splice(parseInt(t.dataset.delateco, 10), 1); save();
+  }
+});
+document.getElementById('fContrib').addEventListener('submit', function (e) {
+  e.preventDefault(); var v = num(e.target.versati.value);
+  S.versati[year()] = isNaN(v) ? 0 : r2(v); save();
+});
+document.getElementById('fAteco').addEventListener('submit', function (e) {
+  e.preventDefault(); var f = e.target, c = num(f.coeff.value);
+  if (!(c > 0 && c <= 100)) { alert('Coefficiente tra 1 e 100.'); return; }
+  S.ateco.push({ codice: f.codice.value.trim(), descr: f.descr.value.trim(), coeff: c }); f.reset(); save();
+});
+document.getElementById('fRegime').addEventListener('submit', function (e) {
+  e.preventDefault(); var f = e.target;
+  S.regime = { inizio: f.inizio.value, aliquota: parseInt(f.aliquota.value, 10), fine5: f.fine5.value.trim(),
+               cassa: f.cassa.value, rid35: f.rid35.value, limite: num(f.limite.value) || 85000 };
+  save(); alert('Salvato.');
+});
+document.getElementById('fInps').addEventListener('submit', function (e) {
+  e.preventDefault(); var f = e.target;
+  S.inps[f.anno.value.trim()] = { minimale: num(f.minimale.value), fisso: num(f.fisso.value), aliq: num(f.aliq.value), gs: num(f.gs.value) || 26.07 };
+  f.reset(); save();
+});
+
+/* ---------- CSV e copia ---------- */
+function scarica(nome, testo, tipo) {
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([testo], { type: tipo }));
+  a.download = nome; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+}
+function cella(s) { s = String(s == null ? '' : s); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function n2(n) { return n == null ? '' : n.toFixed(2).replace('.', ','); }
+document.getElementById('csvVendite').addEventListener('click', function () {
+  var y = year(), rows = [['data', 'ateco', 'importo_eur', 'descrizione']];
+  S.vendite.filter(function (x) { return x.data.slice(0, 4) == y; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; })
+    .forEach(function (x) { rows.push([dIt(x.data), x.ateco, n2(x.importo), x.descr]); });
+  scarica('corrispettivi_' + y + '.csv', '﻿' + rows.map(function (r) { return r.map(cella).join(';'); }).join('\n'), 'text/csv');
+});
+document.getElementById('csvSpese').addEventListener('click', function () {
+  var y = year(), rows = [['data', 'fornitore', 'paese', 'piva_su_fattura', 'natura', 'importo', 'valuta', 'importo_eur', 'iva_reverse_charge', 'ateco', 'oggetto']];
+  S.spese.filter(function (x) { return x.data.slice(0, 4) == y; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; })
+    .forEach(function (x) { var e = spesaEur(x).eur; rows.push([dIt(x.data), x.fornitore, x.paese, x.piva, x.natura, n2(x.importo), x.valuta, n2(e), rcOf(x) === 'rc' && e != null ? n2(e * 0.22) : '', x.ateco, x.oggetto]); });
+  scarica('spese_' + y + '.csv', '﻿' + rows.map(function (r) { return r.map(cella).join(';'); }).join('\n'), 'text/csv');
+});
+document.getElementById('impVenditeBtn').addEventListener('click', function () { document.getElementById('impVendite').click(); });
+document.getElementById('impVendite').addEventListener('change', function (e) {
+  var file = e.target.files[0]; if (!file) return;
+  file.text().then(function (t) {
+    var ok = 0, ko = 0, dup = 0;
+    t.replace(/^﻿/, '').split(/\r?\n/).forEach(function (line, i) {
+      if (!line.trim()) return;
+      var c = line.split(';').map(function (s) { return s.replace(/^"|"$/g, '').trim(); });
+      var d = isoFrom(c[0]), imp = num(c[2]);
+      if (!d || !(imp > 0)) { if (i > 0) ko++; return; }
+      var gia = S.vendite.some(function (v) { return v.data === d && v.importo === r2(imp) && v.ateco === c[1]; });
+      if (gia) { dup++; return; }
+      S.vendite.push({ id: uid(), data: d, ateco: c[1], importo: r2(imp), descr: c[3] || '' }); ok++;
+    });
+    save(); alert('Importate ' + ok + ' vendite. Già presenti: ' + dup + '. Righe non lette: ' + ko + '.');
+    e.target.value = '';
+  });
+});
+document.getElementById('bkSave').addEventListener('click', function () {
+  scarica('partita_iva_copia_' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(S, null, 1), 'application/json');
+});
+document.getElementById('bkLoadBtn').addEventListener('click', function () { document.getElementById('bkLoad').click(); });
+document.getElementById('bkLoad').addEventListener('change', function (e) {
+  var file = e.target.files[0]; if (!file) return;
+  file.text().then(function (t) {
+    try {
+      var d = JSON.parse(t); if (!d || !Array.isArray(d.vendite)) throw 0;
+      if (!confirm('Sostituire i dati di questo dispositivo con la copia (' + d.vendite.length + ' vendite, ' + d.spese.length + ' spese)?')) return;
+      S = Object.assign(blank(), d); save();
+    } catch (err) { alert('File non valido.'); }
+    e.target.value = '';
+  });
+});
+
+/* ---------- cambi per le spese in valuta ---------- */
+function caricaCambi(anni, valute) {
+  if (typeof FX === 'undefined' || !valute.length) return;
+  FX.ensureCurrencies(anni, valute).then(render).catch(function () {});
+}
+
+/* ---------- avvio ---------- */
+(function () {
+  var ora = new Date().getFullYear(), da = S.regime.inizio ? parseInt(S.regime.inizio.slice(0, 4), 10) : ora;
+  var anni = {}; for (var y = Math.min(da, ora); y <= ora + 1; y++) anni[y] = 1;
+  S.vendite.concat(S.spese).forEach(function (x) { anni[x.data.slice(0, 4)] = 1; });
+  var sel = document.getElementById('anno');
+  sel.innerHTML = Object.keys(anni).sort().reverse().map(function (y) { return '<option>' + y + '</option>'; }).join('');
+  sel.value = String(ora);
+  var oggi = new Date().toISOString().slice(0, 10);
+  document.querySelectorAll('input[type=date][name=data]').forEach(function (i) { i.value = oggi; });
+  if (typeof SUITE !== 'undefined') document.getElementById('suiteLabel').textContent = SUITE.label;
+  render();
+  var val = {}, an = {};
+  S.spese.forEach(function (s) { if (s.valuta !== 'EUR') { val[s.valuta] = 1; an[s.data.slice(0, 4)] = 1; } });
+  caricaCambi(Object.keys(an).map(Number), Object.keys(val));
+})();
+</script>
+</body>
+</html>
