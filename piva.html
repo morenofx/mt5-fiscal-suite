@@ -180,6 +180,7 @@
         <div><label>Cosa compri</label>
           <select name="natura"><option value="servizio">Servizio (commissioni, abbonamenti)</option><option value="bene">Bene (merce)</option></select></div>
         <div><label>Importo</label><input name="importo" inputmode="decimal" placeholder="0,00" required></div>
+        <div><label>IVA da versare € (se diversa dal 22%)</label><input name="iva" inputmode="decimal" placeholder="automatica"></div>
         <div><label>Valuta</label><select name="valuta"><option>EUR</option><option>USD</option><option>GBP</option></select></div>
         <div><label>Attività (ATECO)</label><select name="ateco"></select></div>
         <div style="grid-column: span 2"><label>Oggetto</label><input name="oggetto" placeholder="es. Commissioni Etsy novembre"></div>
@@ -353,6 +354,9 @@ function atecoOf(code) { return S.ateco.filter(function (a) { return a.codice ==
 // Data che cade di sabato, domenica o festa nazionale fissa: slitta al primo giorno lavorativo.
 var FESTE = ['01-01','01-06','04-25','05-01','06-02','08-15','11-01','12-08','12-25','12-26'];
 function lavorativo(iso) {
+  // Proroga estiva: i versamenti in scadenza dal 1 al 20 agosto si fanno entro il 20 agosto.
+  var md = iso.slice(5, 10);
+  if (md >= '08-01' && md < '08-20') iso = iso.slice(0, 4) + '-08-20';
   var d = new Date(iso + 'T12:00:00');
   while (d.getDay() === 0 || d.getDay() === 6 || FESTE.indexOf(d.toISOString().slice(5, 10)) >= 0) d.setDate(d.getDate() + 1);
   return d.toISOString().slice(0, 10);
@@ -396,6 +400,12 @@ function rcOf(s) {
   return 'rc';
 }
 function ricezione(s) { return s.ricezione || s.data; }
+// IVA reverse charge di una spesa: quella scritta (es. dall'autofattura) se c'e', altrimenti 22%.
+function ivaOf(s) {
+  if (rcOf(s) !== 'rc') return 0;
+  if (s.iva != null && s.iva !== '') return +s.iva;
+  var e = spesaEur(s).eur; return e == null ? null : r2(e * 0.22);
+}
 function calcolo(y) {
   var v = S.vendite.filter(function (x) { return x.data.slice(0, 4) == y; });
   var perA = {};
@@ -435,7 +445,7 @@ function calcolo(y) {
   });
   S.spese.forEach(function (s) {
     if (ricezione(s).slice(0, 4) != y || rcOf(s) !== 'rc') return;
-    var e = spesaEur(s).eur; if (e != null) ivaRc += e * 0.22;
+    var iv = ivaOf(s); if (iv != null) ivaRc += iv;
   });
   return { righe: righe, ricavi: ricavi, lordo: lordo, versati: versati, netto: netto, aliq: aliq, imposta: imposta,
            inps: inps, I: I, limite: limite, giorni: g, spese: r2(speseTot), ivaRc: r2(ivaRc), ask: ask, mancano: mancano,
@@ -456,19 +466,24 @@ function scadenze(y) {
     add((y + 1) + '-02-16', 'INPS: 4ª rata contributi fissi ' + y, nota, rata);
   }
   if (!inizioY || y > inizioY) {
-    add(y + '-06-30', 'Saldo ' + (y - 1) + ' e 1° acconto ' + y, 'Imposta sostitutiva + INPS oltre il minimale. Stima saldo ' + (y - 1) + ': ' + eur(cPrev.imposta + cPrev.inps.eccedente), null);
+    var cPrev2 = calcolo(y - 2);
+    var accPrev = (inizioY && y - 1 <= inizioY) || cPrev2.imposta <= 51.65 ? 0 : cPrev2.imposta;   // acconti gia' versati per l'anno prima
+    var acc = cPrev.imposta > 51.65 ? r2(cPrev.imposta / 2) : 0;
+    add(y + '-06-30', 'Saldo imposta sostitutiva ' + (y - 1), 'Imposta ' + (y - 1) + ' meno acconti già versati, F24', r2(Math.max(0, cPrev.imposta - accPrev)));
+    if (acc) add(y + '-06-30', '1° acconto imposta sostitutiva ' + y, '50% dell\'imposta ' + (y - 1) + ', F24', acc);
+    if (cPrev.inps.eccedente) add(y + '-06-30', 'INPS oltre il minimale: saldo ' + (y - 1) + ' e 1° acconto ' + y, 'F24', null);
     add(y + '-06-30', 'Diritto camerale ' + y, 'Camera di commercio, F24', null);
     add(y + '-10-31', 'Dichiarazione Redditi PF (anno ' + (y - 1) + ')', 'Quadro LM + RT/RW, invio telematico', null);
-    add(y + '-11-30', '2° acconto ' + y, 'Imposta sostitutiva + INPS oltre il minimale', null);
+    if (acc) add(y + '-11-30', '2° acconto imposta sostitutiva ' + y, '50% dell\'imposta ' + (y - 1) + ', F24', acc);
   }
   // IVA reverse charge: si versa per trimestre, entro il 16 del secondo mese dopo la fine
   // del trimestre (T1 16 maggio, T2 16 agosto, T3 16 novembre, T4 16 febbraio), come Fiscozen.
   var perT = {};
   S.spese.forEach(function (s) {
     if (ricezione(s).slice(0, 4) != y || rcOf(s) !== 'rc') return;
-    var e = spesaEur(s).eur; if (e == null) return;
+    var iv = ivaOf(s); if (iv == null) return;
     var t = Math.ceil(parseInt(ricezione(s).slice(5, 7), 10) / 3);
-    perT[t] = (perT[t] || 0) + e * 0.22;
+    perT[t] = (perT[t] || 0) + iv;
   });
   var SCAD_T = { 1: y + '-05-16', 2: y + '-08-16', 3: y + '-11-16', 4: (y + 1) + '-02-16' };
   Object.keys(perT).forEach(function (t) {
@@ -527,7 +542,9 @@ function render() {
     '<div class="tile gold"><div class="k">IVA da versare (reverse charge)</div><div class="v">' + eur(c.ivaRc) + '</div><div class="s">22% sulle fatture UE con la tua P.IVA</div></div>';
   document.getElementById('listSpese').innerHTML = SP.length ? tabellaMesi(SP, function (x) {
     var e = spesaEur(x), k = rcOf(x);
-    var tag = k === 'rc' ? '<span class="tag rc">reverse charge · IVA ' + (e.eur == null ? '?' : eur(e.eur * 0.22)) + '</span>'
+    var iv = ivaOf(x);
+    var tag = k === 'rc' && iv === 0 ? '<span class="tag ok">niente IVA (nessuna autofattura)</span>'
+            : k === 'rc' ? '<span class="tag rc">reverse charge · IVA ' + (iv == null ? '?' : eur(iv)) + (x.af ? ' · ' + esc(x.af) : '') + '</span>'
             : '<span class="tag ok">niente IVA da versare</span>';
     return '<td>' + dIt(x.data) + '</td><td>' + esc(x.oggetto || '') + '<br><small style="color:var(--muted)">' + esc(x.fornitore) + '</small><br>' + tag + (x.ateco ? ' ' + atecoTag(x.ateco) : '') + '</td><td class="num">' +
       (x.valuta !== 'EUR' ? eur(x.importo).replace(' €', '') + ' ' + x.valuta + '<br><small style="color:var(--muted)">' + (e.eur == null ? e.nota : eur(e.eur)) + '</small>' : eur(x.importo)) +
@@ -627,8 +644,8 @@ document.getElementById('fSpesa').addEventListener('submit', function (e) {
   e.preventDefault(); var f = e.target, imp = num(f.importo.value);
   if (!(imp > 0)) { alert('Importo non valido.'); return; }
   var s = { id: uid(), data: f.data.value, ricezione: f.ricezione.value || f.data.value, fornitore: f.fornitore.value.trim(), paese: f.paese.value, piva: f.piva.value,
-            natura: f.natura.value, importo: r2(imp), valuta: f.valuta.value, ateco: f.ateco.value, oggetto: f.oggetto.value.trim() };
-  S.spese.push(s); f.importo.value = ''; f.oggetto.value = ''; save();
+            natura: f.natura.value, importo: r2(imp), valuta: f.valuta.value, iva: isNaN(num(f.iva.value)) ? null : r2(num(f.iva.value)), ateco: f.ateco.value, oggetto: f.oggetto.value.trim() };
+  S.spese.push(s); f.importo.value = ''; f.oggetto.value = ''; f.iva.value = ''; save();
   if (s.valuta !== 'EUR' && typeof FX !== 'undefined') caricaCambi([parseInt(s.data.slice(0, 4), 10)], [s.valuta]);
 });
 // Compilando il fornitore, riprende paese/P.IVA/natura dall'ultima spesa uguale.
