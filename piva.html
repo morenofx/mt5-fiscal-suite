@@ -291,7 +291,7 @@ var INPS_DEFAULT = {
 };
 
 function blank() {
-  return { v: 1, ateco: [], vendite: [], spese: [], versati: {},
+  return { v: 1, ateco: [], vendite: [], spese: [], versati: {}, pagati: {},
     regime: { inizio: '', aliquota: 5, fine5: '', cassa: 'artigiani', rid35: 'no', limite: 85000 },
     inps: {} };
 }
@@ -485,7 +485,7 @@ function render() {
     '<table><tr><th>Attività</th><th class="num">Incassi</th><th class="num">Coeff.</th><th class="num">Reddito</th></tr>' +
     c.righe.map(function (r) { return '<tr><td>' + esc(r.codice) + '<br><small style="color:var(--muted)">' + esc(r.descr) + '</small></td><td class="num">' + eur(r.ricavi) + '</td><td class="num">' + r.coeff + '%</td><td class="num">' + eur(r.reddito) + '</td></tr>'; }).join('') +
     '</table>' : '<div class="empty">Nessuna vendita nel ' + y + '.</div>';
-  var sc = scadenze(y).concat(scadenze(y + 1)).filter(function (s) { return s.data >= oggi; }).slice(0, 4);
+  var sc = scadenze(y).concat(scadenze(y + 1)).filter(function (s) { return !pagata(s) && (s.data >= oggi || s.imp); }).slice(0, 4);
   document.getElementById('nextDue').innerHTML = sc.length ? sc.map(dueHtml).join('') : '<div class="empty">Nessuna scadenza in arrivo.</div>';
 
   // --- vendite
@@ -543,7 +543,7 @@ function render() {
 
   // --- scadenze
   var L = scadenze(y);
-  document.getElementById('nScad').textContent = L.filter(function (s) { return s.data >= oggi; }).length || '';
+  document.getElementById('nScad').textContent = L.filter(function (s) { return !pagata(s); }).length || '';
   document.getElementById('listScad').innerHTML = L.length ? L.map(dueHtml).join('') : '<div class="empty">Nessuna scadenza per il ' + y + '.</div>';
 
   // --- impostazioni
@@ -556,9 +556,16 @@ function render() {
   document.getElementById('listInps').innerHTML = '<table><tr><th>Anno</th><th class="num">Minimale</th><th class="num">Fisso annuo</th><th class="num">Aliquota</th><th class="num">Gest. sep.</th><th></th></tr>' +
     Object.keys(anni).sort().map(function (k) { var v = inpsAnno(k); return '<tr><td>' + k + '</td><td class="num">' + eur(v.minimale, 0) + '</td><td class="num">' + eur(v.fisso) + '</td><td class="num">' + v.aliq + '%</td><td class="num">' + v.gs + '%</td><td>' + (S.inps[k] ? '<span class="tag ok">tuo</span>' : '<span class="tag">predefinito</span>') + '</td></tr>'; }).join('') + '</table>';
 }
+// Chiave stabile di una scadenza: data + descrizione (l'importo puo' cambiare).
+function dueKey(s) { return s.data + '|' + s.cosa; }
+function pagata(s) { return !!(S.pagati && S.pagati[dueKey(s)]); }
 function dueHtml(s) {
-  var oggi = new Date().toISOString().slice(0, 10);
-  return '<div class="due' + (s.data < oggi ? ' past' : '') + '"><div class="d">' + dIt(s.data) + '</div><div class="w">' + esc(s.cosa) + '<small>' + esc(s.dett) + '</small></div><div class="num">' + (s.imp != null ? eur(s.imp) : '') + '</div></div>';
+  var oggi = new Date().toISOString().slice(0, 10), pg = S.pagati && S.pagati[dueKey(s)];
+  var stato = pg
+    ? '<span class="tag ok" style="background:rgba(16,185,129,.15)">' + (/^Dichiarazione/.test(s.cosa) ? 'Fatto' : 'Pagato') + (pg.importo != null ? ' ' + eur(pg.importo) : '') + '</span> <button class="btn del" data-edit="' + esc(dueKey(s)) + '" title="Correggi importo pagato">✎</button><button class="btn del" data-unpay="' + esc(dueKey(s)) + '" title="Non l\'ho pagato">↺</button>'
+    : (s.data < oggi ? '<span class="tag" style="color:var(--red);border-color:rgba(239,68,68,.4)">da verificare</span> ' : '') +
+      '<button class="btn ghost small" data-pay="' + esc(dueKey(s)) + '" data-imp="' + (s.imp != null ? s.imp : '') + '">' + (/^Dichiarazione/.test(s.cosa) ? 'Segna fatto' : 'Segna pagato') + '</button>';
+  return '<div class="due"><div class="d">' + dIt(s.data) + '</div><div class="w">' + esc(s.cosa) + '<small>' + esc(s.dett) + '</small><div style="margin-top:6px">' + stato + '</div></div><div class="num">' + (s.imp != null ? eur(s.imp) : '') + '</div></div>';
 }
 function tabellaMesi(arr, riga, somma, head) {
   var out = '<table><tr>' + head + '</tr>', perM = {};
@@ -609,6 +616,28 @@ document.addEventListener('click', function (e) {
   if (t.dataset.delateco != null) {
     if (!confirm('Eliminare questa attività? Le vendite restano ma perdono il coefficiente.')) return;
     S.ateco.splice(parseInt(t.dataset.delateco, 10), 1); save();
+  }
+});
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  if (t.dataset.pay) {
+    var imp = t.dataset.imp ? num(t.dataset.imp) : NaN;
+    S.pagati = S.pagati || {};
+    S.pagati[t.dataset.pay] = { il: new Date().toISOString().slice(0, 10), importo: isNaN(imp) ? null : r2(imp) };
+    save();
+  }
+  if (t.dataset.edit) {
+    var k = t.dataset.edit, cur = S.pagati[k] && S.pagati[k].importo;
+    var box = document.createElement('span');
+    box.innerHTML = '<input inputmode="decimal" style="width:110px;display:inline-block;padding:4px 8px;font-size:14px" value="' + (cur != null ? String(cur).replace('.', ',') : '') + '"> <button class="btn small">OK</button>';
+    t.replaceWith(box);
+    var inp = box.querySelector('input'); inp.focus(); inp.select();
+    function ok() { var v = num(inp.value); S.pagati[k].importo = isNaN(v) ? null : r2(v); save(); }
+    box.querySelector('button').addEventListener('click', ok);
+    inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ok(); });
+  }
+  if (t.dataset.unpay) {
+    delete S.pagati[t.dataset.unpay]; save();
   }
 });
 document.getElementById('fContrib').addEventListener('submit', function (e) {
