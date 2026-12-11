@@ -6,6 +6,7 @@
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
 <script src="fx.js?v=2026-12-11"></script>
+<script src="regole.js?v=2026-12-11"></script>
 <style>
   :root {
     --bg: #0b0e14; --surface: #131720; --surface2: #1a1f2e;
@@ -267,6 +268,11 @@
       </form>
     </div>
     <div class="card">
+      <h2 style="margin-top:0">Regole di legge</h2>
+      <p class="hint" style="margin:0 0 10px">Stanno in regole.js. Ogni mese il Mac Mini controlla sul web se qualcosa è cambiato e ti avvisa su Telegram; i valori si aggiornano solo dopo la verifica sulla fonte ufficiale.</p>
+      <div class="scroll" id="listRegole"></div>
+    </div>
+    <div class="card">
       <h2 style="margin-top:0">Valori INPS per anno</h2>
       <p class="hint" style="margin:0 0 10px">Dalla circolare INPS di inizio anno. Il fisso comprende la maternità.</p>
       <div class="scroll" id="listInps"></div>
@@ -303,10 +309,16 @@
 var KEY = 'piva_v1';
 var MESI = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
 
-// Valori INPS predefiniti (circolare INPS 14/2026). Modificabili in Impostazioni.
-var INPS_DEFAULT = {
-  '2026': { minimale: 18808, fissoArt: 4521.36, fissoComm: 4611.64, aliqArt: 24, aliqComm: 24.48, gs: 26.07 }
-};
+// Regole di legge: arrivano da regole.js (unico posto, controllato ogni mese dal Mac Mini).
+var R = window.REGOLE || { anni: {}, fisse: {} };
+var RF = R.fisse || {};
+var IVA_RC = (RF.ivaReverseCharge || 22) / 100;
+var ACC_MIN = RF.accontoMinimo || 51.65;
+// Valori INPS predefiniti per anno (solo gli anni confermati in regole.js). Modificabili in Impostazioni.
+var INPS_DEFAULT = {};
+Object.keys(R.anni || {}).forEach(function (y) { var a = R.anni[y]; if (a.confermato && a.inps) INPS_DEFAULT[y] = a.inps; });
+if (!Object.keys(INPS_DEFAULT).length) INPS_DEFAULT['2026'] = { minimale: 18808, fissoArt: 4521.36, fissoComm: 4611.64, aliqArt: 24, aliqComm: 24.48, gs: 26.07 };
+function regoleAnno(y) { return (R.anni || {})[y] || null; }
 
 function blank() {
   return { v: 1, ateco: [], vendite: [], spese: [], versati: {}, pagati: {}, extra: [],
@@ -352,7 +364,7 @@ function atecoOf(code) { return S.ateco.filter(function (a) { return a.codice ==
 
 /* ---------- regole ---------- */
 // Data che cade di sabato, domenica o festa nazionale fissa: slitta al primo giorno lavorativo.
-var FESTE = ['01-01','01-06','04-25','05-01','06-02','08-15','11-01','12-08','12-25','12-26'];
+var FESTE = RF.feste || ['01-01','01-06','04-25','05-01','06-02','08-15','11-01','12-08','12-25','12-26'];
 function lavorativo(iso) {
   // Proroga estiva: i versamenti in scadenza dal 1 al 20 agosto si fanno entro il 20 agosto.
   var md = iso.slice(5, 10);
@@ -404,7 +416,7 @@ function ricezione(s) { return s.ricezione || s.data; }
 function ivaOf(s) {
   if (rcOf(s) !== 'rc') return 0;
   if (s.iva != null && s.iva !== '') return +s.iva;
-  var e = spesaEur(s).eur; return e == null ? null : r2(e * 0.22);
+  var e = spesaEur(s).eur; return e == null ? null : r2(e * IVA_RC);
 }
 function calcolo(y) {
   var v = S.vendite.filter(function (x) { return x.data.slice(0, 4) == y; });
@@ -467,8 +479,8 @@ function scadenze(y) {
   }
   if (!inizioY || y > inizioY) {
     var cPrev2 = calcolo(y - 2);
-    var accPrev = (inizioY && y - 1 <= inizioY) || cPrev2.imposta <= 51.65 ? 0 : cPrev2.imposta;   // acconti gia' versati per l'anno prima
-    var acc = cPrev.imposta > 51.65 ? r2(cPrev.imposta / 2) : 0;
+    var accPrev = (inizioY && y - 1 <= inizioY) || cPrev2.imposta <= ACC_MIN ? 0 : cPrev2.imposta;   // acconti gia' versati per l'anno prima
+    var acc = cPrev.imposta > ACC_MIN ? r2(cPrev.imposta / 2) : 0;
     add(y + '-06-30', 'Saldo imposta sostitutiva ' + (y - 1), 'Imposta ' + (y - 1) + ' meno acconti già versati, F24', r2(Math.max(0, cPrev.imposta - accPrev)));
     if (acc) add(y + '-06-30', '1° acconto imposta sostitutiva ' + y, '50% dell\'imposta ' + (y - 1) + ', F24', acc);
     if (cPrev.inps.eccedente) add(y + '-06-30', 'INPS oltre il minimale: saldo ' + (y - 1) + ' e 1° acconto ' + y, 'F24', null);
@@ -513,7 +525,10 @@ function render() {
   var warn = [];
   if (!S.ateco.length) warn.push('Aggiungi le tue attività (codice ATECO e coefficiente) in Impostazioni.');
   if (!S.regime.inizio) warn.push('Inserisci la data di inizio attività in Impostazioni: serve per i mesi INPS e il limite ricavi del primo anno.');
-  if (inpsAnno(y).stimato) warn.push('Valori INPS ' + y + ' non ancora inseriti: uso quelli dell\'ultimo anno noto.');
+  var ra = regoleAnno(y);
+  if (!window.REGOLE) warn.push('Regole di legge non caricate (regole.js): uso i valori di riserva del 2026.');
+  else if (!ra || !ra.confermato) warn.push('⚠️ Regole ' + y + ' non ancora confermate: ' + (ra && ra.nota ? ra.nota : 'uso i valori dell\'ultimo anno noto.') + ' Il controllo mensile sul Mac Mini ti avvisa su Telegram quando escono.');
+  else if (inpsAnno(y).stimato) warn.push('Valori INPS ' + y + ' non ancora inseriti: uso quelli dell\'ultimo anno noto.');
   document.getElementById('setupWarn').innerHTML = warn.map(function (w) { return '<div class="note">' + esc(w) + '</div>'; }).join('');
   var pct = c.limite ? Math.min(100, c.ricavi / c.limite * 100) : 0;
   document.getElementById('tiles').innerHTML =
@@ -594,6 +609,25 @@ function render() {
     : '<div class="empty">Nessuna attività.</div>';
   var fR = document.getElementById('fRegime');
   ['inizio', 'aliquota', 'fine5', 'cassa', 'rid35', 'limite'].forEach(function (k) { fR[k].value = S.regime[k] == null ? '' : S.regime[k]; });
+  var RA = R.anni || {}, rr = [];
+  Object.keys(RA).sort().forEach(function (k) {
+    var a = RA[k];
+    rr.push('<tr class="month"><td colspan="2">' + k + ' ' + (a.confermato ? '<span class="tag ok">confermate</span>' : '<span class="tag ask">da confermare</span>') + '</td></tr>');
+    if (a.inps) rr.push('<tr><td>INPS: minimale / fisso artigiani / aliquota</td><td class="num">' + eur(a.inps.minimale, 0) + ' · ' + eur(a.inps.fissoArt) + ' · ' + a.inps.aliqArt + '%</td></tr>');
+    if (a.limiteRicavi) rr.push('<tr><td>Limite ricavi forfettario</td><td class="num">' + eur(a.limiteRicavi, 0) + '</td></tr>');
+    if (a.sogliaDipendente) rr.push('<tr><td>Reddito da lavoro dipendente massimo (anno prima)</td><td class="num">' + eur(a.sogliaDipendente, 0) + '</td></tr>');
+    if (a.nota) rr.push('<tr><td colspan="2"><small style="color:var(--muted)">' + esc(a.nota) + '</small></td></tr>');
+    var f = (a.inps && a.inps.fonte ? a.inps.fonte + ' · ' : '') + (a.fonte || '');
+    if (f) rr.push('<tr><td colspan="2"><small style="color:var(--muted)">Fonte: ' + esc(f) + '</small></td></tr>');
+  });
+  rr.push('<tr class="month"><td colspan="2">Sempre valide</td></tr>');
+  rr.push('<tr><td>Imposta sostitutiva (primi ' + (RF.anniStartUp || 5) + ' anni / poi)</td><td class="num">' + (RF.impostaStartUp || 5) + '% / ' + (RF.impostaOrdinaria || 15) + '%</td></tr>');
+  rr.push('<tr><td>IVA reverse charge su fatture UE</td><td class="num">' + Math.round(IVA_RC * 100) + '%</td></tr>');
+  rr.push('<tr><td>Acconti solo se l\'imposta supera</td><td class="num">' + eur(ACC_MIN) + '</td></tr>');
+  if (RF.prorogaAgosto) rr.push('<tr><td>Proroga di agosto</td><td>' + esc(RF.prorogaAgosto) + '</td></tr>');
+  if (R.altro) Object.keys(R.altro).forEach(function (k) { rr.push('<tr><td>' + (k === 'cryptoAliquota' ? 'Crypto (quadro RT)' : k === 'forexAliquota' ? 'Forex (quadro RT)' : esc(k)) + '</td><td class="num">' + esc(R.altro[k]) + '</td></tr>'); });
+  rr.push('<tr><td colspan="2"><small style="color:var(--muted)">Ultimo aggiornamento delle regole: ' + (R.aggiornate ? dIt(R.aggiornate) : '?') + '</small></td></tr>');
+  document.getElementById('listRegole').innerHTML = '<table>' + rr.join('') + '</table>';
   var anni = {}; Object.keys(INPS_DEFAULT).forEach(function (k) { anni[k] = 1; }); Object.keys(S.inps).forEach(function (k) { anni[k] = 1; });
   document.getElementById('listInps').innerHTML = '<table><tr><th>Anno</th><th class="num">Minimale</th><th class="num">Fisso annuo</th><th class="num">Aliquota</th><th class="num">Gest. sep.</th><th></th></tr>' +
     Object.keys(anni).sort().map(function (k) { var v = inpsAnno(k); return '<tr><td>' + k + '</td><td class="num">' + eur(v.minimale, 0) + '</td><td class="num">' + eur(v.fisso) + '</td><td class="num">' + v.aliq + '%</td><td class="num">' + v.gs + '%</td><td>' + (S.inps[k] ? '<span class="tag ok">tuo</span>' : '<span class="tag">predefinito</span>') + '</td></tr>'; }).join('') + '</table>';
@@ -734,7 +768,7 @@ document.getElementById('csvVendite').addEventListener('click', function () {
 document.getElementById('csvSpese').addEventListener('click', function () {
   var y = year(), rows = [['data', 'fornitore', 'paese', 'piva_su_fattura', 'natura', 'importo', 'valuta', 'importo_eur', 'iva_reverse_charge', 'ateco', 'oggetto']];
   S.spese.filter(function (x) { return x.data.slice(0, 4) == y; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; })
-    .forEach(function (x) { var e = spesaEur(x).eur; rows.push([dIt(x.data), x.fornitore, x.paese, x.piva, x.natura, n2(x.importo), x.valuta, n2(e), rcOf(x) === 'rc' && e != null ? n2(e * 0.22) : '', x.ateco, x.oggetto]); });
+    .forEach(function (x) { var e = spesaEur(x).eur; rows.push([dIt(x.data), x.fornitore, x.paese, x.piva, x.natura, n2(x.importo), x.valuta, n2(e), rcOf(x) === 'rc' && e != null ? n2(e * IVA_RC) : '', x.ateco, x.oggetto]); });
   scarica('spese_' + y + '.csv', '﻿' + rows.map(function (r) { return r.map(cella).join(';'); }).join('\n'), 'text/csv');
 });
 document.getElementById('impVenditeBtn').addEventListener('click', function () { document.getElementById('impVendite').click(); });
