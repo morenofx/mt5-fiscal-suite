@@ -126,6 +126,7 @@
   <section class="panel on" id="p-riepilogo">
     <h1>Riepilogo</h1>
     <p class="lead">Quanto hai incassato, quanto ti resta prima del limite e quanto mettere da parte per le tasse.</p>
+    <div id="fileBanner"></div>
     <div id="setupWarn"></div>
     <div class="grid" id="tiles"></div>
     <h2>Incassi per attività</h2>
@@ -213,7 +214,17 @@
   <!-- ======================= IMPOSTAZIONI ======================= -->
   <section class="panel" id="p-impostazioni">
     <h1>Impostazioni</h1>
-    <p class="lead">I dati della tua partita IVA. Restano solo su questo dispositivo.</p>
+    <p class="lead">I dati della tua partita IVA.</p>
+    <div class="card" id="fileCard">
+      <h2 style="margin-top:0">File dei dati in iCloud</h2>
+      <p class="hint" style="margin:0 0 10px">Collega un file nella cartella iCloud PARTITA IVA: l'app lo rilegge a ogni apertura e lo aggiorna da sola a ogni modifica. Così i dati non dipendono dal browser e li ritrovi anche da un altro computer.</p>
+      <div id="fileState" class="hint" style="margin:0 0 10px;color:var(--text)"></div>
+      <div class="dl" style="margin-top:0">
+        <button class="btn small" id="fileLink">Collega un file esistente</button>
+        <button class="btn ghost small" id="fileNew">Crea un file nuovo</button>
+        <button class="btn ghost small" id="fileUnlink" hidden>Scollega</button>
+      </div>
+    </div>
     <div class="card">
       <h2 style="margin-top:0">Attività (codici ATECO)</h2>
       <div id="listAteco"></div>
@@ -260,7 +271,7 @@
     </div>
   </section>
 
-  <footer><span id="suiteLabel"></span> · i dati restano su questo dispositivo</footer>
+  <footer><span id="suiteLabel"></span> · i dati restano sul tuo computer e nel tuo file</footer>
 </main>
 
 <script>
@@ -286,7 +297,7 @@ function blank() {
 var S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch (e) { S = blank(); }
 S = Object.assign(blank(), S);
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); render(); }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); render(); FILE.write(); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
 /* ---------- numeri ---------- */
@@ -679,6 +690,109 @@ function caricaCambi(anni, valute) {
   FX.ensureCurrencies(anni, valute).then(render).catch(function () {});
 }
 
+/* ---------- file collegato in iCloud (Chrome/Edge: File System Access) ----------
+   Il file comanda: all'apertura si legge il file e sostituisce i dati del browser;
+   a ogni modifica il file viene riscritto. Il permesso del browser va rinnovato
+   con un clic quando il browser lo chiede (non si puo' fare da soli). */
+var FILE = (function () {
+  var ok = typeof window.showOpenFilePicker === 'function';
+  var handle = null, stato = '', pending = null, ultimo = null;
+  function db() {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open('piva_file', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('h'); };
+      r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); };
+    });
+  }
+  function idb(op, val) {
+    return db().then(function (d) {
+      return new Promise(function (res, rej) {
+        var tx = d.transaction('h', op === 'get' ? 'readonly' : 'readwrite'), st = tx.objectStore('h');
+        var q = op === 'get' ? st.get('file') : op === 'put' ? st.put(val, 'file') : st.delete('file');
+        q.onsuccess = function () { res(q.result); }; q.onerror = function () { rej(q.error); };
+      });
+    });
+  }
+  function ora() { return new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); }
+  function show() {
+    var st = document.getElementById('fileState'), bn = document.getElementById('fileBanner');
+    document.getElementById('fileUnlink').hidden = !handle;
+    if (!ok) {
+      st.textContent = 'Questo browser non permette di collegare un file (serve Chrome o Edge). Qui usa «Scarica copia» e «Carica copia».';
+      document.getElementById('fileLink').hidden = true; document.getElementById('fileNew').hidden = true;
+      bn.innerHTML = ''; return;
+    }
+    if (!handle) { st.textContent = 'Nessun file collegato: i dati stanno solo in questo browser.'; bn.innerHTML = '<div class="note">I dati stanno solo in questo browser. In Impostazioni collega il file in iCloud, così si salvano da soli.</div>'; return; }
+    if (stato === 'permesso') {
+      st.innerHTML = '';
+      var b = '<div class="note"><strong>File ' + esc(handle.name) + ':</strong> il browser chiede di nuovo il permesso. <button class="btn small" id="fileReopen" style="margin-left:8px">Riapri il file</button></div>';
+      bn.innerHTML = b; st.innerHTML = b; return;
+    }
+    st.textContent = '💾 Collegato a ' + handle.name + (ultimo ? ' · ' + ultimo : '');
+    bn.innerHTML = '<p class="hint" style="margin:-10px 0 14px">💾 ' + esc(handle.name) + (ultimo ? ' · ' + esc(ultimo) : '') + '</p>';
+  }
+  function perm(ask) {
+    var o = { mode: 'readwrite' };
+    return handle.queryPermission(o).then(function (p) {
+      if (p === 'granted' || !ask) return p;
+      return handle.requestPermission(o);
+    });
+  }
+  function leggi() {
+    return handle.getFile().then(function (f) { return f.text(); }).then(function (t) {
+      if (!t.trim()) { return scrivi(); }   // file vuoto: ci scrive i dati attuali
+      var d = JSON.parse(t);
+      if (!d || !Array.isArray(d.vendite)) throw new Error('Il file non contiene dati dell\'app.');
+      S = Object.assign(blank(), d);
+      localStorage.setItem(KEY, JSON.stringify(S));
+      ultimo = 'letto alle ' + ora(); stato = 'ok'; render(); show();
+    });
+  }
+  function scrivi() {
+    return handle.createWritable().then(function (w) {
+      return w.write(JSON.stringify(S, null, 1)).then(function () { return w.close(); });
+    }).then(function () { ultimo = 'salvato alle ' + ora(); stato = 'ok'; show(); });
+  }
+  function errore(e) { if (e && e.name === 'AbortError') return; alert('File: ' + (e && e.message || e)); }
+  function apri(ask) {
+    return perm(ask).then(function (p) {
+      if (p !== 'granted') { stato = 'permesso'; show(); return; }
+      return leggi();
+    });
+  }
+  return {
+    init: function () {
+      if (!ok) { show(); return; }
+      idb('get').then(function (h) { handle = h || null; if (!handle) { show(); return; } return apri(false); })
+        .catch(function () { show(); });
+    },
+    write: function () {
+      if (!handle || stato !== 'ok') return;
+      clearTimeout(pending);
+      pending = setTimeout(function () { scrivi().catch(function (e) { stato = 'permesso'; show(); }); }, 400);
+    },
+    link: function () {
+      window.showOpenFilePicker({ id: 'piva', types: [{ description: 'Dati Partita IVA', accept: { 'application/json': ['.json'] } }] })
+        .then(function (hs) { handle = hs[0]; return idb('put', handle); })
+        .then(function () { return apri(true); }).catch(errore);
+    },
+    create: function () {
+      window.showSaveFilePicker({ id: 'piva', suggestedName: 'partita_iva_dati.json', types: [{ description: 'Dati Partita IVA', accept: { 'application/json': ['.json'] } }] })
+        .then(function (h) { handle = h; return idb('put', handle); })
+        .then(function () { return perm(true); }).then(function () { return scrivi(); }).catch(errore);
+    },
+    reopen: function () { apri(true).catch(errore); },
+    unlink: function () {
+      if (!confirm('Scollegare il file? I dati restano in questo browser e nel file.')) return;
+      handle = null; stato = ''; ultimo = null; idb('del').then(show);
+    }
+  };
+})();
+document.getElementById('fileLink').addEventListener('click', FILE.link);
+document.getElementById('fileNew').addEventListener('click', FILE.create);
+document.getElementById('fileUnlink').addEventListener('click', FILE.unlink);
+document.addEventListener('click', function (e) { if (e.target.id === 'fileReopen') FILE.reopen(); });
+
 /* ---------- avvio ---------- */
 (function () {
   var ora = new Date().getFullYear(), da = S.regime.inizio ? parseInt(S.regime.inizio.slice(0, 4), 10) : ora;
@@ -694,6 +808,7 @@ function caricaCambi(anni, valute) {
   var val = {}, an = {};
   S.spese.forEach(function (s) { if (s.valuta !== 'EUR') { val[s.valuta] = 1; an[s.data.slice(0, 4)] = 1; } });
   caricaCambi(Object.keys(an).map(Number), Object.keys(val));
+  FILE.init();
 })();
 </script>
 </body>
