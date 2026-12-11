@@ -205,7 +205,7 @@
   <!-- ======================= SCADENZE ======================= -->
   <section class="panel" id="p-scadenze">
     <h1>Scadenze</h1>
-    <p class="lead">Le date dell'anno scelto. Se una cade di sabato o domenica slitta al lunedì: la data mostrata è già spostata.</p>
+    <p class="lead">Le date dell'anno scelto. Se una cade di sabato, domenica o in un giorno di festa slitta al primo giorno lavorativo: la data mostrata è già spostata.</p>
     <div class="card" id="listScad"></div>
     <div class="note"><strong>Date da controllare ogni anno.</strong> Rate INPS: Cassetto previdenziale. IVA del reverse charge: codice tributo e termine da confermare con il professionista prima del primo pagamento.</div>
   </section>
@@ -317,12 +317,11 @@ function year() { return parseInt(document.getElementById('anno').value, 10); }
 function atecoOf(code) { return S.ateco.filter(function (a) { return a.codice === code; })[0]; }
 
 /* ---------- regole ---------- */
-// Data che cade nel weekend: slitta al lunedi'.
+// Data che cade di sabato, domenica o festa nazionale fissa: slitta al primo giorno lavorativo.
+var FESTE = ['01-01','01-06','04-25','05-01','06-02','08-15','11-01','12-08','12-25','12-26'];
 function lavorativo(iso) {
   var d = new Date(iso + 'T12:00:00');
-  var g = d.getDay();
-  if (g === 6) d.setDate(d.getDate() + 2);
-  if (g === 0) d.setDate(d.getDate() + 1);
+  while (d.getDay() === 0 || d.getDay() === 6 || FESTE.indexOf(d.toISOString().slice(5, 10)) >= 0) d.setDate(d.getDate() + 1);
   return d.toISOString().slice(0, 10);
 }
 function inpsAnno(y) {
