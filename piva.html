@@ -216,6 +216,16 @@
     <h1>Scadenze</h1>
     <p class="lead">Le date dell'anno scelto. Se una cade di sabato, domenica o in un giorno di festa slitta al primo giorno lavorativo: la data mostrata è già spostata.</p>
     <div class="card" id="listScad"></div>
+    <div class="card">
+      <h2 style="margin-top:0">Aggiungi una tassa arrivata per posta o email</h2>
+      <form class="row" id="fExtra">
+        <div><label>Scadenza</label><input type="date" name="data" required></div>
+        <div style="grid-column: span 2"><label>Cosa</label><input name="cosa" placeholder="es. Diritto camerale 2026" required></div>
+        <div><label>Importo €</label><input name="importo" inputmode="decimal" placeholder="0,00"></div>
+        <div style="grid-column: span 2"><label>Note</label><input name="dett" placeholder="es. avviso Camera di commercio via email"></div>
+        <div><button class="btn" type="submit">Aggiungi</button></div>
+      </form>
+    </div>
     <div class="note"><strong>Date da controllare ogni anno.</strong> Rate INPS: Cassetto previdenziale. IVA del reverse charge: si versa per trimestre (16 maggio, 16 agosto, 16 novembre, 16 febbraio).</div>
   </section>
 
@@ -298,7 +308,7 @@ var INPS_DEFAULT = {
 };
 
 function blank() {
-  return { v: 1, ateco: [], vendite: [], spese: [], versati: {}, pagati: {},
+  return { v: 1, ateco: [], vendite: [], spese: [], versati: {}, pagati: {}, extra: [],
     regime: { inizio: '', aliquota: 5, fine5: '', cassa: 'artigiani', rid35: 'no', limite: 85000 },
     inps: {} };
 }
@@ -465,6 +475,10 @@ function scadenze(y) {
     add(SCAD_T[t], 'IVA reverse charge ' + t + '° trimestre ' + y,
         'Integrazione TD17 delle fatture UE + F24', r2(perT[t]));
   });
+  // Tasse aggiunte a mano (avvisi arrivati per posta o email)
+  (S.extra || []).forEach(function (x) {
+    if (x.data.slice(0, 4) == y) L.push({ data: x.data, cosa: x.cosa, dett: x.dett || 'aggiunta a mano', imp: x.importo, extraId: x.id });
+  });
   return L.sort(function (a, b) { return a.data < b.data ? -1 : 1; });
 }
 
@@ -576,6 +590,7 @@ function dueHtml(s) {
     ? '<span class="tag ok" style="background:rgba(16,185,129,.15)">' + (/^Dichiarazione/.test(s.cosa) ? 'Fatto' : 'Pagato') + (pg.importo != null ? ' ' + eur(pg.importo) : '') + '</span> <button class="btn del" data-edit="' + esc(dueKey(s)) + '" title="Correggi importo pagato">✎</button><button class="btn del" data-unpay="' + esc(dueKey(s)) + '" title="Non l\'ho pagato">↺</button>'
     : (s.data < oggi ? '<span class="tag" style="color:var(--red);border-color:rgba(239,68,68,.4)">da verificare</span> ' : '') +
       '<button class="btn ghost small" data-pay="' + esc(dueKey(s)) + '" data-imp="' + (s.imp != null ? s.imp : '') + '">' + (/^Dichiarazione/.test(s.cosa) ? 'Segna fatto' : 'Segna pagato') + '</button>';
+  if (s.extraId) stato += ' <button class="btn del" data-delextra="' + s.extraId + '" title="Elimina">×</button>';
   return '<div class="due"><div class="d">' + dIt(s.data) + '</div><div class="w">' + esc(s.cosa) + '<small>' + esc(s.dett) + '</small><div style="margin-top:6px">' + stato + '</div></div><div class="num">' + (s.imp != null ? eur(s.imp) : '') + '</div></div>';
 }
 function tabellaMesi(arr, riga, somma, head) {
@@ -650,9 +665,19 @@ document.addEventListener('click', function (e) {
     box.querySelector('button').addEventListener('click', ok);
     inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ok(); });
   }
+  if (t.dataset.delextra) {
+    if (!confirm('Eliminare questa tassa aggiunta a mano?')) return;
+    S.extra = S.extra.filter(function (x) { return x.id !== t.dataset.delextra; }); save();
+  }
   if (t.dataset.unpay) {
     delete S.pagati[t.dataset.unpay]; save();
   }
+});
+document.getElementById('fExtra').addEventListener('submit', function (e) {
+  e.preventDefault(); var f = e.target, imp = num(f.importo.value);
+  S.extra = S.extra || [];
+  S.extra.push({ id: uid(), data: f.data.value, cosa: f.cosa.value.trim(), dett: f.dett.value.trim(), importo: isNaN(imp) ? null : r2(imp) });
+  f.cosa.value = ''; f.dett.value = ''; f.importo.value = ''; save();
 });
 document.getElementById('fContrib').addEventListener('submit', function (e) {
   e.preventDefault(); var v = num(e.target.versati.value);
