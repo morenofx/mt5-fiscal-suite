@@ -171,9 +171,14 @@
     <p class="lead">Nel forfettario le spese non abbassano le tasse. Si registrano per l'IVA: sulle fatture di fornitori UE intestate alla tua partita IVA (servizi e merce) l'IVA la versi tu, nel trimestre della data di ricezione.</p>
     <div class="card">
       <form class="row" id="fSpesa">
-        <div><label>Data documento</label><input type="date" name="data" required></div>
+        <div><label>Tipologia di spesa</label>
+          <select name="tipo"><option>Fattura</option><option>Ricevuta</option><option>Scontrino</option><option>Altro</option></select></div>
+        <div><label>Fornitore</label><input name="fornitore" list="fornitoriList" required placeholder="scegli o scrivi un nuovo fornitore"></div>
+        <div><label>Data del documento</label><input type="date" name="data" required></div>
+        <div><label>Data del pagamento</label><input type="date" name="pagamento"></div>
         <div><label>Data di ricezione</label><input type="date" name="ricezione"></div>
-        <div><label>Fornitore</label><input name="fornitore" list="fornitoriList" required placeholder="es. Etsy Ireland UC"></div>
+        <div><label>Metodo di pagamento</label>
+          <select name="metodo"><option value="">—</option><option>Carta di pagamento</option><option>PayPal</option><option>Bonifico</option><option>Addebito diretto (RID)</option><option>Contanti</option><option>Altro</option></select></div>
         <div><label>Paese del fornitore</label>
           <select name="paese"><option value="UE">UE (non Italia)</option><option value="IT">Italia</option><option value="EXTRA">Fuori UE</option></select></div>
         <div><label>La tua P.IVA è sulla fattura?</label>
@@ -185,9 +190,11 @@
         <div><label>Valuta</label><select name="valuta"><option>EUR</option><option>USD</option><option>GBP</option></select></div>
         <div><label>Attività (ATECO)</label><select name="ateco"></select></div>
         <div style="grid-column: span 2"><label>Oggetto</label><input name="oggetto" placeholder="es. Commissioni Etsy novembre"></div>
+        <div style="grid-column: span 2"><label>Documento (PDF o foto della fattura)</label><input type="file" name="doc" accept="application/pdf,image/*"></div>
         <div><button class="btn" type="submit">Aggiungi</button></div>
       </form>
       <datalist id="fornitoriList"></datalist>
+      <input type="file" id="docLater" accept="application/pdf,image/*" hidden>
     </div>
     <div class="grid" id="speseTiles" style="margin-bottom:14px"></div>
     <div class="card scroll" id="listSpese"></div>
@@ -561,7 +568,10 @@ function render() {
     var tag = k === 'rc' && iv === 0 ? '<span class="tag ok">niente IVA (nessuna autofattura)</span>'
             : k === 'rc' ? '<span class="tag rc">reverse charge · IVA ' + (iv == null ? '?' : eur(iv)) + (x.af ? ' · ' + esc(x.af) : '') + '</span>'
             : '<span class="tag ok">niente IVA da versare</span>';
-    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.oggetto || '') + '<br><small style="color:var(--muted)">' + esc(x.fornitore) + '</small><br>' + tag + (x.ateco ? ' ' + atecoTag(x.ateco) : '') + '</td><td class="num">' +
+    var info = [x.tipo, x.metodo, x.pagamento && x.pagamento !== x.data ? 'pagata il ' + dIt(x.pagamento) : ''].filter(Boolean).join(' · ');
+    var doc = x.doc ? '<button class="btn ghost small" data-docopen="' + x.id + '" title="Apri il documento">📎 ' + esc(x.doc.nome) + '</button>'
+                    : '<button class="btn ghost small" data-docadd="' + x.id + '" title="Allega il PDF o la foto">📎 allega</button>';
+    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.oggetto || '') + '<br><small style="color:var(--muted)">' + esc(x.fornitore) + (info ? ' · ' + esc(info) : '') + '</small><br>' + tag + (x.ateco ? ' ' + atecoTag(x.ateco) : '') + ' ' + doc + '</td><td class="num">' +
       (x.valuta !== 'EUR' ? eur(x.importo).replace(' €', '') + ' ' + x.valuta + '<br><small style="color:var(--muted)">' + (e.eur == null ? e.nota : eur(e.eur)) + '</small>' : eur(x.importo)) +
       '</td><td><button class="btn del" data-del="spese" data-id="' + x.id + '" title="Elimina">×</button></td>';
   }, function (arr) { return arr.reduce(function (t, x) { var e = spesaEur(x).eur; return t + (e || 0); }, 0); }, '<th>Data</th><th>Oggetto</th><th class="num">Importo</th><th></th>')
@@ -677,20 +687,37 @@ document.getElementById('fVendita').addEventListener('submit', function (e) {
 document.getElementById('fSpesa').addEventListener('submit', function (e) {
   e.preventDefault(); var f = e.target, imp = num(f.importo.value);
   if (!(imp > 0)) { alert('Importo non valido.'); return; }
-  var s = { id: uid(), data: f.data.value, ricezione: f.ricezione.value || f.data.value, fornitore: f.fornitore.value.trim(), paese: f.paese.value, piva: f.piva.value,
+  var s = { id: uid(), tipo: f.tipo.value, data: f.data.value, pagamento: f.pagamento.value || f.data.value, ricezione: f.ricezione.value || f.data.value,
+            metodo: f.metodo.value, fornitore: f.fornitore.value.trim(), paese: f.paese.value, piva: f.piva.value,
             natura: f.natura.value, importo: r2(imp), valuta: f.valuta.value, iva: isNaN(num(f.iva.value)) ? null : r2(num(f.iva.value)), ateco: f.ateco.value, oggetto: f.oggetto.value.trim() };
-  S.spese.push(s); f.importo.value = ''; f.oggetto.value = ''; f.iva.value = ''; save();
+  var file = f.doc.files[0];
+  var fine = function () { S.spese.push(s); f.importo.value = ''; f.oggetto.value = ''; f.iva.value = ''; f.doc.value = ''; save(); };
+  if (file) DOCS.allega(s, file).then(fine).catch(function (err) { alert(err.message || err); });
+  else fine();
   if (s.valuta !== 'EUR' && typeof FX !== 'undefined') caricaCambi([parseInt(s.data.slice(0, 4), 10)], [s.valuta]);
 });
 // Compilando il fornitore, riprende paese/P.IVA/natura dall'ultima spesa uguale.
 document.querySelector('#fSpesa [name=fornitore]').addEventListener('change', function (e) {
   var f = e.target.form, last = S.spese.filter(function (s) { return s.fornitore === e.target.value.trim(); }).pop();
-  if (last) ['paese', 'piva', 'natura', 'valuta', 'ateco'].forEach(function (k) { f[k].value = last[k]; });
+  if (last) ['paese', 'piva', 'natura', 'valuta', 'ateco', 'metodo', 'tipo'].forEach(function (k) { if (last[k] != null) f[k].value = last[k]; });
+});
+var docTarget = null;
+document.getElementById('docLater').addEventListener('change', function (e) {
+  var file = e.target.files[0], s = S.spese.filter(function (x) { return x.id === docTarget; })[0];
+  e.target.value = ''; if (!file || !s) return;
+  DOCS.allega(s, file).then(save).catch(function (err) { alert(err.message || err); });
+});
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('[data-docopen],[data-docadd]');
+  if (!b) return;
+  if (b.dataset.docopen) DOCS.apri(b.dataset.docopen);
+  else { docTarget = b.dataset.docadd; document.getElementById('docLater').click(); }
 });
 document.addEventListener('click', function (e) {
   var t = e.target;
   if (t.dataset.del) {
     if (!confirm('Eliminare questa riga?')) return;
+    if (t.dataset.del === 'spese') DOCS.togli(t.dataset.id).catch(function () {});
     S[t.dataset.del] = S[t.dataset.del].filter(function (x) { return x.id !== t.dataset.id; }); save();
   }
   if (t.dataset.delateco != null) {
@@ -790,7 +817,7 @@ document.getElementById('impVendite').addEventListener('change', function (e) {
   });
 });
 document.getElementById('bkSave').addEventListener('click', function () {
-  scarica('partita_iva_copia_' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(S, null, 1), 'application/json');
+  datiConDocumenti().then(function (t) { scarica('partita_iva_copia_' + new Date().toISOString().slice(0, 10) + '.json', t, 'application/json'); });
 });
 document.getElementById('bkLoadBtn').addEventListener('click', function () { document.getElementById('bkLoad').click(); });
 document.getElementById('bkLoad').addEventListener('change', function (e) {
@@ -799,6 +826,7 @@ document.getElementById('bkLoad').addEventListener('change', function (e) {
     try {
       var d = JSON.parse(t); if (!d || !Array.isArray(d.vendite)) throw 0;
       if (!confirm('Sostituire i dati di questo dispositivo con la copia (' + d.vendite.length + ' vendite, ' + d.spese.length + ' spese)?')) return;
+      separaDocumenti(d);
       S = Object.assign(blank(), d); save();
     } catch (err) { alert('File non valido.'); }
     e.target.value = '';
@@ -810,6 +838,73 @@ function caricaCambi(anni, valute) {
   if (typeof FX === 'undefined' || !valute.length) return;
   FX.ensureCurrencies(anni, valute).then(render).catch(function () {});
 }
+
+/* ---------- documenti allegati alle spese ----------
+   Stanno in IndexedDB (localStorage e' troppo piccolo) e dentro il file
+   collegato / la copia scaricata, nel campo "documenti" (base64). */
+var DOCS = (function () {
+  var MAX = 8 * 1024 * 1024;
+  function db() {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open('piva_docs', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('d'); };
+      r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); };
+    });
+  }
+  function req(mode, fn) {
+    return db().then(function (d) {
+      return new Promise(function (res, rej) {
+        var t = d.transaction('d', mode), q = fn(t.objectStore('d'));
+        t.oncomplete = function () { res(q && 'result' in q ? q.result : undefined); };
+        t.onerror = function () { rej(t.error); };
+      });
+    });
+  }
+  function leggiFile(file) {
+    return new Promise(function (res, rej) {
+      var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; r.readAsDataURL(file);
+    });
+  }
+  return {
+    allega: function (s, file) {
+      if (file.size > MAX) return Promise.reject(new Error('Documento troppo grande (massimo 8 MB).'));
+      return leggiFile(file).then(function (dati) {
+        return req('readwrite', function (st) { return st.put({ nome: file.name, tipo: file.type, dati: dati }, s.id); });
+      }).then(function () { s.doc = { nome: file.name, kb: Math.round(file.size / 1024) }; });
+    },
+    apri: function (id) {
+      var w = window.open('', '_blank');
+      req('readonly', function (st) { return st.get(id); }).then(function (d) {
+        if (!d) { if (w) w.close(); alert('Documento non trovato in questo browser: ricarica il file collegato o la copia.'); return; }
+        return fetch(d.dati).then(function (r) { return r.blob(); }).then(function (b) {
+          var u = URL.createObjectURL(b); if (w) w.location = u; else window.open(u, '_blank');
+        });
+      });
+    },
+    togli: function (id) { return req('readwrite', function (st) { return st.delete(id); }); },
+    tutti: function () {
+      return db().then(function (d) {
+        return new Promise(function (res) {
+          var out = {}, c = d.transaction('d').objectStore('d').openCursor();
+          c.onsuccess = function () { var k = c.result; if (k) { out[k.key] = k.value; k.continue(); } else res(out); };
+          c.onerror = function () { res(out); };
+        });
+      });
+    },
+    metti: function (mappa) {
+      if (!mappa || !Object.keys(mappa).length) return Promise.resolve();
+      return req('readwrite', function (st) { Object.keys(mappa).forEach(function (k) { st.put(mappa[k], k); }); return null; });
+    }
+  };
+})();
+// Dati completi da salvare su file: S + documenti delle spese che esistono ancora.
+function datiConDocumenti() {
+  return DOCS.tutti().then(function (m) {
+    var vivi = {}; S.spese.forEach(function (s) { if (s.doc && m[s.id]) vivi[s.id] = m[s.id]; });
+    return JSON.stringify(Object.assign({}, S, { documenti: vivi }), null, 1);
+  }).catch(function () { return JSON.stringify(S, null, 1); });
+}
+function separaDocumenti(d) { var m = d.documenti; delete d.documenti; return DOCS.metti(m).catch(function () {}); }
 
 /* ---------- file collegato in iCloud (Chrome/Edge: File System Access) ----------
    Il file comanda: all'apertura si legge il file e sostituisce i dati del browser;
@@ -864,14 +959,16 @@ var FILE = (function () {
       if (!t.trim()) { return scrivi(); }   // file vuoto: ci scrive i dati attuali
       var d = JSON.parse(t);
       if (!d || !Array.isArray(d.vendite)) throw new Error('Il file non contiene dati dell\'app.');
+      separaDocumenti(d);
       S = Object.assign(blank(), d);
       localStorage.setItem(KEY, JSON.stringify(S));
       ultimo = 'letto alle ' + ora(); stato = 'ok'; render(); show();
     });
   }
   function scrivi() {
-    return handle.createWritable().then(function (w) {
-      return w.write(JSON.stringify(S, null, 1)).then(function () { return w.close(); });
+    return Promise.all([handle.createWritable(), datiConDocumenti()]).then(function (a) {
+      var w = a[0];
+      return w.write(a[1]).then(function () { return w.close(); });
     }).then(function () { ultimo = 'salvato alle ' + ora(); stato = 'ok'; show(); });
   }
   function errore(e) { if (e && e.name === 'AbortError') return; alert('File: ' + (e && e.message || e)); }
