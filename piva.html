@@ -69,7 +69,14 @@
   th { text-align: left; color: var(--dim); font-weight: 500; font-size: 12px; padding: 8px 6px; border-bottom: 1px solid var(--border); }
   td { padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  tr.month td { background: var(--surface2); color: #fff; font-weight: 600; }
+  tr.month td { background: rgba(59,130,246,.16); color: #fff; font-weight: 700; border-bottom: 1px solid rgba(59,130,246,.35); }
+  tr.month td:first-child { border-left: 3px solid var(--accent); }
+  tr.month .chips { display: block; margin-top: 4px; font-weight: 500; }
+  .tag.a0 { color: #60a5fa; border-color: rgba(96,165,250,.45); background: rgba(96,165,250,.12); }
+  .tag.a1 { color: #fbbf24; border-color: rgba(251,191,36,.45); background: rgba(251,191,36,.12); }
+  .tag.a2 { color: #34d399; border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.12); }
+  .tag.a3 { color: #f472b6; border-color: rgba(244,114,182,.45); background: rgba(244,114,182,.12); }
+  td.amt { color: var(--green); font-weight: 600; }
   .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--border); color: var(--dim); margin-right: 4px; }
   .tag.rc { color: var(--gold); border-color: rgba(245,158,11,.4); }
   .tag.ask { color: var(--violet); border-color: rgba(167,139,250,.4); }
@@ -326,6 +333,10 @@ function isoFrom(s) {
   return '';
 }
 function year() { return parseInt(document.getElementById('anno').value, 10); }
+function atecoTag(code, extra) {
+  var i = S.ateco.map(function (a) { return a.codice; }).indexOf(code);
+  return '<span class="tag a' + (i < 0 ? 0 : i % 4) + '">' + esc(code) + (extra ? ' · ' + extra : '') + '</span>';
+}
 function atecoOf(code) { return S.ateco.filter(function (a) { return a.codice === code; })[0]; }
 
 /* ---------- regole ---------- */
@@ -483,7 +494,7 @@ function render() {
     '<div class="tile' + (c.ivaRc ? ' red' : '') + '"><div class="k">IVA reverse charge ' + y + '</div><div class="v">' + eur(c.ivaRc, 0) + '</div><div class="s">sulle fatture UE con la tua P.IVA</div></div>';
   document.getElementById('perAteco').innerHTML = c.righe.length ?
     '<table><tr><th>Attività</th><th class="num">Incassi</th><th class="num">Coeff.</th><th class="num">Reddito</th></tr>' +
-    c.righe.map(function (r) { return '<tr><td>' + esc(r.codice) + '<br><small style="color:var(--muted)">' + esc(r.descr) + '</small></td><td class="num">' + eur(r.ricavi) + '</td><td class="num">' + r.coeff + '%</td><td class="num">' + eur(r.reddito) + '</td></tr>'; }).join('') +
+    c.righe.map(function (r) { return '<tr><td>' + atecoTag(r.codice) + '<br><small style="color:var(--muted)">' + esc(r.descr) + '</small></td><td class="num">' + eur(r.ricavi) + '</td><td class="num">' + r.coeff + '%</td><td class="num">' + eur(r.reddito) + '</td></tr>'; }).join('') +
     '</table>' : '<div class="empty">Nessuna vendita nel ' + y + '.</div>';
   var sc = scadenze(y).concat(scadenze(y + 1)).filter(function (s) { return !pagata(s) && (s.data >= oggi || s.imp); }).slice(0, 4);
   document.getElementById('nextDue').innerHTML = sc.length ? sc.map(dueHtml).join('') : '<div class="empty">Nessuna scadenza in arrivo.</div>';
@@ -491,7 +502,7 @@ function render() {
   // --- vendite
   var V = S.vendite.filter(function (x) { return x.data.slice(0, 4) == y; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
   document.getElementById('listVendite').innerHTML = V.length ? tabellaMesi(V, function (x) {
-    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.descr) + '<br><span class="tag">' + esc(x.ateco) + '</span></td><td class="num">' + eur(x.importo) + '</td><td><button class="btn del" data-del="vendite" data-id="' + x.id + '" title="Elimina">×</button></td>';
+    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.descr) + '<br>' + atecoTag(x.ateco) + '</td><td class="num amt">' + eur(x.importo) + '</td><td><button class="btn del" data-del="vendite" data-id="' + x.id + '" title="Elimina">×</button></td>';
   }, function (arr) { return arr.reduce(function (t, x) { return t + x.importo; }, 0); }, '<th>Data</th><th>Descrizione</th><th class="num">Importo</th><th></th>')
     : '<div class="empty">Nessuna vendita nel ' + y + '.</div>';
 
@@ -504,7 +515,7 @@ function render() {
     var e = spesaEur(x), k = rcOf(x);
     var tag = k === 'rc' ? '<span class="tag rc">reverse charge · IVA ' + (e.eur == null ? '?' : eur(e.eur * 0.22)) + '</span>'
             : '<span class="tag ok">niente IVA da versare</span>';
-    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.oggetto || '') + '<br><small style="color:var(--muted)">' + esc(x.fornitore) + '</small><br>' + tag + '</td><td class="num">' +
+    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.oggetto || '') + '<br><small style="color:var(--muted)">' + esc(x.fornitore) + '</small><br>' + tag + (x.ateco ? ' ' + atecoTag(x.ateco) : '') + '</td><td class="num">' +
       (x.valuta !== 'EUR' ? eur(x.importo).replace(' €', '') + ' ' + x.valuta + '<br><small style="color:var(--muted)">' + (e.eur == null ? e.nota : eur(e.eur)) + '</small>' : eur(x.importo)) +
       '</td><td><button class="btn del" data-del="spese" data-id="' + x.id + '" title="Elimina">×</button></td>';
   }, function (arr) { return arr.reduce(function (t, x) { var e = spesaEur(x).eur; return t + (e || 0); }, 0); }, '<th>Data</th><th>Oggetto</th><th class="num">Importo</th><th></th>')
@@ -571,7 +582,10 @@ function tabellaMesi(arr, riga, somma, head) {
   var out = '<table><tr>' + head + '</tr>', perM = {};
   arr.forEach(function (x) { var m = x.data.slice(0, 7); (perM[m] = perM[m] || []).push(x); });
   Object.keys(perM).sort().reverse().forEach(function (m) {
-    out += '<tr class="month"><td colspan="2">' + MESI[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4) + '</td><td class="num">' + eur(somma(perM[m])) + '</td><td></td></tr>';
+    var perA = {};
+    perM[m].forEach(function (x) { if (x.ateco && x.valuta == null) perA[x.ateco] = (perA[x.ateco] || 0) + x.importo; });
+    var chips = Object.keys(perA).sort().map(function (c) { return atecoTag(c, eur(perA[c])); }).join(' ');
+    out += '<tr class="month"><td colspan="2">' + MESI[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4) + (chips ? '<span class="chips">' + chips + '</span>' : '') + '</td><td class="num">' + eur(somma(perM[m])) + '</td><td></td></tr>';
     perM[m].forEach(function (x) { out += '<tr>' + riga(x) + '</tr>'; });
   });
   return out + '</table>';
