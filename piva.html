@@ -160,10 +160,11 @@
   <!-- ======================= SPESE ======================= -->
   <section class="panel" id="p-spese">
     <h1>Spese della partita IVA</h1>
-    <p class="lead">Nel forfettario le spese non abbassano le tasse. Si registrano per l'IVA: sulle fatture di fornitori UE intestate alla tua partita IVA l'IVA la versi tu (reverse charge).</p>
+    <p class="lead">Nel forfettario le spese non abbassano le tasse. Si registrano per l'IVA: sulle fatture di fornitori UE intestate alla tua partita IVA (servizi e merce) l'IVA la versi tu, nel trimestre della data di ricezione.</p>
     <div class="card">
       <form class="row" id="fSpesa">
         <div><label>Data documento</label><input type="date" name="data" required></div>
+        <div><label>Data di ricezione</label><input type="date" name="ricezione"></div>
         <div><label>Fornitore</label><input name="fornitore" list="fornitoriList" required placeholder="es. Etsy Ireland UC"></div>
         <div><label>Paese del fornitore</label>
           <select name="paese"><option value="UE">UE (non Italia)</option><option value="IT">Italia</option><option value="EXTRA">Fuori UE</option></select></div>
@@ -367,12 +368,13 @@ function spesaEur(s) {
   if (r.eur == null) return { eur: null, nota: 'cambio BCE non ancora scaricato' };
   return { eur: r2(r.eur), nota: 'cambio BCE ' + r.rate.toFixed(4) + ' del ' + dIt(r.refDate) };
 }
-// Reverse charge: fornitore UE, fattura intestata alla P.IVA.
-// Servizio -> IVA 22% da versare. Bene -> caso da chiedere (soglia acquisti intra-UE).
+// Reverse charge: fornitore UE, fattura intestata alla P.IVA -> IVA 22% da versare,
+// servizi e merce (come fa Fiscozen con le autofatture). Conta la data di RICEZIONE.
 function rcOf(s) {
   if (s.paese !== 'UE' || s.piva !== 'si') return null;
-  return s.natura === 'bene' ? 'ask' : 'rc';
+  return 'rc';
 }
+function ricezione(s) { return s.ricezione || s.data; }
 function calcolo(y) {
   var v = S.vendite.filter(function (x) { return x.data.slice(0, 4) == y; });
   var perA = {};
@@ -409,9 +411,10 @@ function calcolo(y) {
     var e = spesaEur(s).eur;
     if (e == null) { mancano++; return; }
     speseTot += e;
-    var k = rcOf(s);
-    if (k === 'rc') ivaRc += e * 0.22;
-    if (k === 'ask') ask++;
+  });
+  S.spese.forEach(function (s) {
+    if (ricezione(s).slice(0, 4) != y || rcOf(s) !== 'rc') return;
+    var e = spesaEur(s).eur; if (e != null) ivaRc += e * 0.22;
   });
   return { righe: righe, ricavi: ricavi, lordo: lordo, versati: versati, netto: netto, aliq: aliq, imposta: imposta,
            inps: inps, I: I, limite: limite, giorni: g, spese: r2(speseTot), ivaRc: r2(ivaRc), ask: ask, mancano: mancano,
@@ -441,9 +444,9 @@ function scadenze(y) {
   // del trimestre (T1 16 maggio, T2 16 agosto, T3 16 novembre, T4 16 febbraio), come Fiscozen.
   var perT = {};
   S.spese.forEach(function (s) {
-    if (s.data.slice(0, 4) != y || rcOf(s) !== 'rc') return;
+    if (ricezione(s).slice(0, 4) != y || rcOf(s) !== 'rc') return;
     var e = spesaEur(s).eur; if (e == null) return;
-    var t = Math.ceil(parseInt(s.data.slice(5, 7), 10) / 3);
+    var t = Math.ceil(parseInt(ricezione(s).slice(5, 7), 10) / 3);
     perT[t] = (perT[t] || 0) + e * 0.22;
   });
   var SCAD_T = { 1: y + '-05-16', 2: y + '-08-16', 3: y + '-11-16', 4: (y + 1) + '-02-16' };
@@ -477,7 +480,7 @@ function render() {
     '<div class="tile green"><div class="k">Incassi ' + y + '</div><div class="v">' + eur(c.ricavi, 0) + '</div><div class="s">' + c.nVendite + ' vendite</div></div>' +
     '<div class="tile"><div class="k">Puoi incassare ancora</div><div class="v">' + eur(Math.max(0, c.limite - c.ricavi), 0) + '</div><div class="s">limite ' + y + ': ' + eur(c.limite, 0) + (c.giorni.g < c.giorni.tot ? ' (rapportato a ' + c.giorni.g + ' giorni)' : '') + '</div><div class="bar"><i style="width:' + pct.toFixed(1) + '%"></i></div></div>' +
     '<div class="tile gold"><div class="k">Da mettere da parte per il ' + y + '</div><div class="v">' + eur(c.accantona, 0) + '</div><div class="s">imposta ' + eur(c.imposta, 0) + ' + INPS ' + eur(c.inps.totale, 0) + '</div></div>' +
-    '<div class="tile' + (c.ivaRc ? ' red' : '') + '"><div class="k">IVA reverse charge ' + y + '</div><div class="v">' + eur(c.ivaRc, 0) + '</div><div class="s">sulle spese UE con la tua P.IVA' + (c.ask ? ' · ' + c.ask + ' acquisti di beni da chiedere' : '') + '</div></div>';
+    '<div class="tile' + (c.ivaRc ? ' red' : '') + '"><div class="k">IVA reverse charge ' + y + '</div><div class="v">' + eur(c.ivaRc, 0) + '</div><div class="s">sulle fatture UE con la tua P.IVA</div></div>';
   document.getElementById('perAteco').innerHTML = c.righe.length ?
     '<table><tr><th>Attività</th><th class="num">Incassi</th><th class="num">Coeff.</th><th class="num">Reddito</th></tr>' +
     c.righe.map(function (r) { return '<tr><td>' + esc(r.codice) + '<br><small style="color:var(--muted)">' + esc(r.descr) + '</small></td><td class="num">' + eur(r.ricavi) + '</td><td class="num">' + r.coeff + '%</td><td class="num">' + eur(r.reddito) + '</td></tr>'; }).join('') +
@@ -496,11 +499,10 @@ function render() {
   var SP = S.spese.filter(function (x) { return x.data.slice(0, 4) == y; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
   document.getElementById('speseTiles').innerHTML =
     '<div class="tile"><div class="k">Spese ' + y + '</div><div class="v">' + eur(c.spese, 0) + '</div><div class="s">' + c.nSpese + ' documenti' + (c.mancano ? ' · ' + c.mancano + ' senza cambio' : '') + '</div></div>' +
-    '<div class="tile gold"><div class="k">IVA da versare (reverse charge)</div><div class="v">' + eur(c.ivaRc) + '</div><div class="s">22% sui servizi UE con la tua P.IVA</div></div>';
+    '<div class="tile gold"><div class="k">IVA da versare (reverse charge)</div><div class="v">' + eur(c.ivaRc) + '</div><div class="s">22% sulle fatture UE con la tua P.IVA</div></div>';
   document.getElementById('listSpese').innerHTML = SP.length ? tabellaMesi(SP, function (x) {
     var e = spesaEur(x), k = rcOf(x);
     var tag = k === 'rc' ? '<span class="tag rc">reverse charge · IVA ' + (e.eur == null ? '?' : eur(e.eur * 0.22)) + '</span>'
-            : k === 'ask' ? '<span class="tag ask">bene UE: chiedere</span>'
             : '<span class="tag ok">niente IVA da versare</span>';
     return '<td>' + dIt(x.data) + '</td><td>' + esc(x.oggetto || '') + '<br><small style="color:var(--muted)">' + esc(x.fornitore) + '</small><br>' + tag + '</td><td class="num">' +
       (x.valuta !== 'EUR' ? eur(x.importo).replace(' €', '') + ' ' + x.valuta + '<br><small style="color:var(--muted)">' + (e.eur == null ? e.nota : eur(e.eur)) + '</small>' : eur(x.importo)) +
@@ -588,7 +590,7 @@ document.getElementById('fVendita').addEventListener('submit', function (e) {
 document.getElementById('fSpesa').addEventListener('submit', function (e) {
   e.preventDefault(); var f = e.target, imp = num(f.importo.value);
   if (!(imp > 0)) { alert('Importo non valido.'); return; }
-  var s = { id: uid(), data: f.data.value, fornitore: f.fornitore.value.trim(), paese: f.paese.value, piva: f.piva.value,
+  var s = { id: uid(), data: f.data.value, ricezione: f.ricezione.value || f.data.value, fornitore: f.fornitore.value.trim(), paese: f.paese.value, piva: f.piva.value,
             natura: f.natura.value, importo: r2(imp), valuta: f.valuta.value, ateco: f.ateco.value, oggetto: f.oggetto.value.trim() };
   S.spese.push(s); f.importo.value = ''; f.oggetto.value = ''; save();
   if (s.valuta !== 'EUR' && typeof FX !== 'undefined') caricaCambi([parseInt(s.data.slice(0, 4), 10)], [s.valuta]);
