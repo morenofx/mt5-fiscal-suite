@@ -313,6 +313,7 @@
         <div><label>Cassa INPS</label><select name="cassa"><option value="artigiani">Artigiani</option><option value="commercianti">Commercianti</option><option value="separata">Gestione separata</option><option value="esonero">Esonerato (dipendente a tempo pieno)</option></select></div>
         <div><label>Riduzione 35% forfettari</label><select name="rid35"><option value="no">No</option><option value="si">Sì</option></select></div>
         <div><label>Limite ricavi annuo €</label><input name="limite" inputmode="decimal" placeholder="85000"></div>
+        <div><label>Chiusura prevista della P.IVA</label><input type="date" name="chiusura"></div>
         <div><button class="btn ghost" type="submit">Salva</button></div>
       </form>
     </div>
@@ -526,14 +527,16 @@ function scadenze(y) {
     add(y + '-11-16', 'INPS: 3ª rata contributi fissi ' + y, nota, rata);
     add((y + 1) + '-02-16', 'INPS: 4ª rata contributi fissi ' + y, nota, rata);
   }
-  if (!inizioY || y > inizioY) {
+  // Dopo la chiusura: l'anno dopo restano solo saldo e dichiarazione dell'ultimo anno, niente acconti ne' diritto camerale.
+  var chiusY = S.regime.chiusura ? +S.regime.chiusura.slice(0, 4) : null;
+  if ((!inizioY || y > inizioY) && !(chiusY && y > chiusY + 1)) {
     var cPrev2 = calcolo(y - 2);
     var accPrev = (inizioY && y - 1 <= inizioY) || cPrev2.imposta <= ACC_MIN ? 0 : cPrev2.imposta;   // acconti gia' versati per l'anno prima
-    var acc = cPrev.imposta > ACC_MIN ? r2(cPrev.imposta / 2) : 0;
+    var acc = cPrev.imposta > ACC_MIN && !(chiusY && y > chiusY) ? r2(cPrev.imposta / 2) : 0;
     add(y + '-06-30', 'Saldo imposta sostitutiva ' + (y - 1), 'Imposta ' + (y - 1) + ' meno acconti già versati, F24', r2(Math.max(0, cPrev.imposta - accPrev)));
     if (acc) add(y + '-06-30', '1° acconto imposta sostitutiva ' + y, '50% dell\'imposta ' + (y - 1) + ', F24', acc);
     if (cPrev.inps.eccedente) add(y + '-06-30', 'INPS oltre il minimale: saldo ' + (y - 1) + ' e 1° acconto ' + y, 'F24', null);
-    add(y + '-06-30', 'Diritto camerale ' + y, 'Camera di commercio, F24', null);
+    if (!(chiusY && y > chiusY)) add(y + '-06-30', 'Diritto camerale ' + y, 'Camera di commercio, F24', null);
     add(y + '-10-31', 'Dichiarazione Redditi PF (anno ' + (y - 1) + ')', 'Quadro LM + RT/RW, invio telematico', null);
     if (acc) add(y + '-11-30', '2° acconto imposta sostitutiva ' + y, '50% dell\'imposta ' + (y - 1) + ', F24', acc);
   }
@@ -667,7 +670,7 @@ function render() {
   var fA = document.getElementById('fAna'), A = S.anagrafica || {};
   ANA_K.forEach(function (k) { if (document.activeElement !== fA[k]) fA[k].value = A[k] == null ? (k === 'sesso' ? 'M' : '') : A[k]; });
   var fR = document.getElementById('fRegime');
-  ['inizio', 'aliquota', 'fine5', 'cassa', 'rid35', 'limite'].forEach(function (k) { fR[k].value = S.regime[k] == null ? '' : S.regime[k]; });
+  ['inizio', 'aliquota', 'fine5', 'cassa', 'rid35', 'limite', 'chiusura'].forEach(function (k) { fR[k].value = S.regime[k] == null ? '' : S.regime[k]; });
   var RA = R.anni || {}, rr = [];
   Object.keys(RA).sort().forEach(function (k) {
     var a = RA[k];
@@ -948,7 +951,7 @@ document.getElementById('fAna').addEventListener('submit', function (e) {
 document.getElementById('fRegime').addEventListener('submit', function (e) {
   e.preventDefault(); var f = e.target;
   S.regime = { inizio: f.inizio.value, aliquota: parseInt(f.aliquota.value, 10), fine5: f.fine5.value.trim(),
-               cassa: f.cassa.value, rid35: f.rid35.value, limite: num(f.limite.value) || 85000 };
+               cassa: f.cassa.value, rid35: f.rid35.value, limite: num(f.limite.value) || 85000, chiusura: f.chiusura.value };
   save(); alert('Salvato.');
 });
 document.getElementById('fInps').addEventListener('submit', function (e) {
@@ -1295,7 +1298,9 @@ document.addEventListener('click', function (e) { if (e.target.id === 'fileReope
 /* ---------- avvio ---------- */
 (function () {
   var ora = new Date().getFullYear(), da = S.regime.inizio ? parseInt(S.regime.inizio.slice(0, 4), 10) : ora;
-  var anni = {}; for (var y = Math.min(da, ora); y <= ora + 1; y++) anni[y] = 1;
+  // Anni: dall'inizio fino all'anno dopo la chiusura prevista (saldo e dichiarazione finali), almeno l'anno prossimo.
+  var fino = S.regime.chiusura ? +S.regime.chiusura.slice(0, 4) + 1 : ora + 1;
+  var anni = {}; for (var y = Math.min(da, ora); y <= Math.max(ora + 1, fino); y++) anni[y] = 1;
   S.vendite.concat(S.spese).forEach(function (x) { anni[x.data.slice(0, 4)] = 1; });
   var sel = document.getElementById('anno');
   sel.innerHTML = Object.keys(anni).sort().reverse().map(function (y) { return '<option>' + y + '</option>'; }).join('');
