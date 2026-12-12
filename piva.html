@@ -1009,7 +1009,7 @@ document.getElementById('bkLoad').addEventListener('change', function (e) {
       var d = JSON.parse(t); if (!d || !Array.isArray(d.vendite)) throw 0;
       if (!confirm('Sostituire i dati di questo dispositivo con la copia (' + d.vendite.length + ' vendite, ' + d.spese.length + ' spese)?')) return;
       separaDocumenti(d);
-      S = Object.assign(blank(), d); save();
+      S = Object.assign(blank(), d); save(); AUTO.sync();
     } catch (err) { alert('File non valido.'); }
     e.target.value = '';
   });
