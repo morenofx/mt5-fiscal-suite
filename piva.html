@@ -596,7 +596,7 @@ function render() {
   // --- vendite
   var V = S.vendite.filter(function (x) { return x.data.slice(0, 4) == y; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
   document.getElementById('listVendite').innerHTML = V.length ? tabellaMesi(V, function (x) {
-    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.descr) + '<br>' + atecoTag(x.ateco) + '</td><td class="num amt">' + eur(x.importo) + '</td><td><button class="btn del" data-del="vendite" data-id="' + x.id + '" title="Elimina">×</button></td>';
+    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.descr) + '<br>' + atecoTag(x.ateco) + (x.fonte === 'etsy' ? ' <span class="tag ok" title="Collegata a Etsy' + (x.ordini ? ': ordini ' + esc(x.ordini.join(', ')) : '') + (x.nota ? ' · prima: ' + esc(x.nota) : '') + '">da Etsy' + (x.ordini && x.ordini.length > 1 ? ' · ' + x.ordini.length + ' ordini' : '') + '</span>' : '') + '</td><td class="num amt">' + eur(x.importo) + '</td><td><button class="btn del" data-del="vendite" data-id="' + x.id + '" title="Elimina">×</button></td>';
   }, function (arr) { return arr.reduce(function (t, x) { return t + x.importo; }, 0); }, '<th>Data</th><th>Descrizione</th><th class="num">Importo</th><th></th>')
     : '<div class="empty">Nessuna vendita nel ' + y + '.</div>';
 
@@ -1105,23 +1105,27 @@ var AUTO = (function () {
       var gg = {};
       (d.etsy.vendite || []).forEach(function (v) {
         if (/cancel/i.test(v.stato || '') || v.valuta && v.valuta !== 'EUR') return;
-        var g = gg[v.data] = gg[v.data] || { imp: 0, n: 0, paesi: {}, ids: [] };
+        var g = gg[v.data] = gg[v.data] || { imp: 0, n: 0, paesi: {}, ids: [], tit: [] };
         g.imp += (v.pagato || 0) - (v.rimborsato || 0); g.n += v.pezzi || 1; g.paesi[v.paese || '?'] = 1; g.ids.push(v.ordine);
+        (v.titoli || []).forEach(function (t) { t = String(t).split(/[,|–-]\s/)[0].trim().slice(0, 50); if (t) g.tit.push(t); });
       });
       Object.keys(gg).sort().forEach(function (day) {
         var g = gg[day], imp = r2(g.imp);
         if (S.regime.inizio && day < S.regime.inizio) return;
         var auto = S.vendite.filter(function (x) { return x.fonte === 'etsy' && x.data === day; })[0];
         var mano = S.vendite.filter(function (x) { return !x.fonte && x.data === day && x.ateco === at; });
-        var descr = 'Etsy: ' + g.n + (g.n === 1 ? ' articolo' : ' articoli') + ' (' + Object.keys(g.paesi).join(', ') + ')';
+        var descr = (g.tit.length ? g.tit.join(' + ') : g.n + (g.n === 1 ? ' articolo' : ' articoli')) + ' · ' + Object.keys(g.paesi).join(', ');
         if (auto) {
-          if (Math.abs(auto.importo - imp) > 0.004) { auto.importo = imp; auto.descr = descr; auto.ordini = g.ids; n.vu++; }
+          if (Math.abs(auto.importo - imp) > 0.004 || auto.descr !== descr) { auto.importo = imp; auto.descr = descr; auto.ordini = g.ids; n.vu++; }
           if (imp <= 0) { S.vendite = S.vendite.filter(function (x) { return x !== auto; }); n.vu++; }
           return;
         }
         if (mano.length) {
           var tot = r2(mano.reduce(function (t, x) { return t + x.importo; }, 0));
           if (Math.abs(tot - imp) > 0.004) diff.push(dIt(day) + ': scritto ' + eur(tot) + ', Etsy ' + eur(imp));
+          else if (mano.length === 1) {   // stesso importo: la riga si collega a Etsy e prende i nomi veri
+            mano[0].nota = mano[0].descr; mano[0].descr = descr; mano[0].fonte = 'etsy'; mano[0].ordini = g.ids; n.vu++;
+          }
           return;
         }
         if (day < (c.vendite || '9999') || imp <= 0) {
@@ -1172,7 +1176,7 @@ var AUTO = (function () {
     }).then(function (d) {
       var n = applica(d), ora = (d.generato || '').replace('T', ' ').slice(0, 16), tot = n.v + n.vu + n.f + n.p;
       var err = [d.etsy && d.etsy.errore ? 'Etsy: ' + d.etsy.errore : '', d.printify && d.printify.errore ? 'Printify: ' + d.printify.errore : ''].filter(Boolean).join(' · ');
-      msg = (tot ? 'Da Etsy e Printify: ' + [n.v ? n.v + ' vendite nuove' : '', n.vu ? n.vu + ' vendite aggiornate' : '', n.f ? n.f + ' fatture Etsy' : '', n.p ? n.p + ' ordini Printify (da correggere in euro)' : ''].filter(Boolean).join(', ') + '.' : 'Etsy e Printify: niente di nuovo.') +
+      msg = (tot ? 'Da Etsy e Printify: ' + [n.v ? n.v + ' vendite nuove' : '', n.vu ? n.vu + ' vendite collegate o aggiornate' : '', n.f ? n.f + ' fatture Etsy' : '', n.p ? n.p + ' ordini Printify (da correggere in euro)' : ''].filter(Boolean).join(', ') + '.' : 'Etsy e Printify: niente di nuovo.') +
             ' Dati del Mac Mini delle ' + ora + '.' + (err ? ' Errore ' + err : '');
       evidenza = !!(tot || err);
       S.auto.ultimo = new Date().toISOString().slice(0, 16);
