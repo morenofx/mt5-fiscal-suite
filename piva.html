@@ -135,6 +135,7 @@
     <h1>Riepilogo</h1>
     <p class="lead">Quanto hai incassato, quanto ti resta prima del limite e quanto mettere da parte per le tasse.</p>
     <div id="fileBanner"></div>
+    <div id="autoBanner"></div>
     <div id="setupWarn"></div>
     <div class="grid" id="tiles"></div>
     <h2>Incassi per attività</h2>
@@ -263,6 +264,19 @@
       </form>
     </div>
     <div class="card">
+      <h2 style="margin-top:0">Etsy e Printify in automatico</h2>
+      <p class="hint" style="margin:0 0 10px">Il Mac Mini legge Etsy e Printify tre volte al giorno (7:10, 13:10, 20:10). Quando apri l'app arrivano da sole: le vendite Etsy del giorno, la fattura mensile delle commissioni Etsy e gli ordini Printify (in dollari, da correggere con l'importo della fattura in euro).</p>
+      <div id="autoState" class="hint" style="margin:0 0 10px;color:var(--text)"></div>
+      <form class="row" id="fAuto">
+        <div style="grid-column: span 2"><label>Indirizzo</label><input name="url" placeholder="https://ponte.stoicinkco.com/piva"></div>
+        <div style="grid-column: span 2"><label>Chiave</label><input name="key" type="password" autocomplete="off"></div>
+        <div><label>Vendite Etsy dal</label><input type="date" name="vendite"></div>
+        <div><label>Ordini Printify dal</label><input type="date" name="printify"></div>
+        <div><label>Fatture Etsy dal mese</label><input type="month" name="commissioni"></div>
+        <div><button class="btn ghost" type="submit">Salva</button> <button class="btn small" type="button" id="autoNow">Aggiorna ora</button></div>
+      </form>
+    </div>
+    <div class="card">
       <h2 style="margin-top:0">Dati per l'F24</h2>
       <p class="hint" style="margin:0 0 10px">Servono per stampare l'F24 già compilato dalle Scadenze. Restano solo in questo browser e nel tuo file.</p>
       <form class="row" id="fAna">
@@ -348,7 +362,7 @@ if (!Object.keys(INPS_DEFAULT).length) INPS_DEFAULT['2026'] = { minimale: 18808,
 function regoleAnno(y) { return (R.anni || {})[y] || null; }
 
 function blank() {
-  return { v: 1, ateco: [], vendite: [], spese: [], versati: {}, pagati: {}, extra: [],
+  return { v: 1, ateco: [], vendite: [], spese: [], versati: {}, pagati: {}, extra: [], auto: {},
     regime: { inizio: '', aliquota: 5, fine5: '', cassa: 'artigiani', rid35: 'no', limite: 85000 },
     inps: {} };
 }
@@ -588,10 +602,13 @@ function render() {
     var tag = k === 'rc' && iv === 0 ? '<span class="tag ok">niente IVA (nessuna autofattura)</span>'
             : k === 'rc' ? '<span class="tag rc">reverse charge · IVA ' + (iv == null ? '?' : eur(iv)) + (x.af ? ' · ' + esc(x.af) : '') + '</span>'
             : '<span class="tag ok">niente IVA da versare</span>';
-    var info = [x.tipo, x.metodo, x.pagamento && x.pagamento !== x.data ? 'pagata il ' + dIt(x.pagamento) : ''].filter(Boolean).join(' · ');
+    var info = [x.tipo, x.metodo, x.pagamento && x.pagamento !== x.data ? 'pagata il ' + dIt(x.pagamento) : '', x.fonte ? 'da ' + (x.fonte === 'etsy' ? 'Etsy' : 'Printify') : ''].filter(Boolean).join(' · ');
+    var stima = x.stima ? (speseEdit === x.id
+        ? '<div style="margin-top:6px"><input id="seImp" inputmode="decimal" placeholder="importo fattura €" style="width:150px"> <button class="btn small" data-spesasave="' + x.id + '">Salva</button></div>'
+        : ' <span class="tag ask">stima dall\'ordine: metti l\'importo della fattura</span> <button class="btn ghost small" data-spesaedit="' + x.id + '">✎ importo in €</button>') : '';
     var doc = x.doc ? '<button class="btn ghost small" data-docopen="' + x.id + '" title="Apri il documento">📎 ' + esc(x.doc.nome) + '</button>'
                     : '<button class="btn ghost small" data-docadd="' + x.id + '" title="Allega il PDF o la foto">📎 allega</button>';
-    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.oggetto || '') + '<br><small style="color:var(--muted)">' + esc(x.fornitore) + (info ? ' · ' + esc(info) : '') + '</small><br>' + tag + (x.ateco ? ' ' + atecoTag(x.ateco) : '') + ' ' + doc + '</td><td class="num">' +
+    return '<td>' + dIt(x.data) + '</td><td>' + esc(x.oggetto || '') + '<br><small style="color:var(--muted)">' + esc(x.fornitore) + (info ? ' · ' + esc(info) : '') + '</small><br>' + tag + (x.ateco ? ' ' + atecoTag(x.ateco) : '') + ' ' + doc + stima + '</td><td class="num">' +
       (x.valuta !== 'EUR' ? eur(x.importo).replace(' €', '') + ' ' + x.valuta + '<br><small style="color:var(--muted)">' + (e.eur == null ? e.nota : eur(e.eur)) + '</small>' : eur(x.importo)) +
       '</td><td><button class="btn del" data-del="spese" data-id="' + x.id + '" title="Elimina">×</button></td>';
   }, function (arr) { return arr.reduce(function (t, x) { var e = spesaEur(x).eur; return t + (e || 0); }, 0); }, '<th>Data</th><th>Oggetto</th><th class="num">Importo</th><th></th>')
@@ -637,6 +654,7 @@ function render() {
   document.getElementById('listAteco').innerHTML = S.ateco.length ? '<table><tr><th>Codice</th><th>Descrizione</th><th class="num">Coeff.</th><th></th></tr>' +
     S.ateco.map(function (a, i) { return '<tr><td>' + esc(a.codice) + '</td><td>' + esc(a.descr) + '</td><td class="num">' + a.coeff + '%</td><td><button class="btn del" data-delateco="' + i + '">×</button></td></tr>'; }).join('') + '</table>'
     : '<div class="empty">Nessuna attività.</div>';
+  AUTO.show();
   var fA = document.getElementById('fAna'), A = S.anagrafica || {};
   ANA_K.forEach(function (k) { if (document.activeElement !== fA[k]) fA[k].value = A[k] == null ? (k === 'sesso' ? 'M' : '') : A[k]; });
   var fR = document.getElementById('fRegime');
@@ -792,7 +810,15 @@ document.querySelector('#fSpesa [name=fornitore]').addEventListener('change', fu
   var f = e.target.form, last = S.spese.filter(function (s) { return s.fornitore === e.target.value.trim(); }).pop();
   if (last) ['paese', 'piva', 'natura', 'valuta', 'ateco', 'metodo', 'tipo'].forEach(function (k) { if (last[k] != null) f[k].value = last[k]; });
 });
-var docTarget = null;
+var docTarget = null, speseEdit = null;
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('[data-spesaedit],[data-spesasave]');
+  if (!b) return;
+  if (b.dataset.spesaedit) { speseEdit = b.dataset.spesaedit; render(); var i = document.getElementById('seImp'); if (i) i.focus(); return; }
+  var s = S.spese.filter(function (x) { return x.id === b.dataset.spesasave; })[0], v = num(document.getElementById('seImp').value);
+  if (!s || !(v > 0)) { alert('Importo non valido.'); return; }
+  s.importo = r2(v); s.valuta = 'EUR'; s.stima = false; speseEdit = null; save();
+});
 document.getElementById('docLater').addEventListener('change', function (e) {
   var file = e.target.files[0], s = S.spese.filter(function (x) { return x.id === docTarget; })[0];
   e.target.value = ''; if (!file || !s) return;
@@ -861,6 +887,12 @@ document.getElementById('fAteco').addEventListener('submit', function (e) {
   if (!(c > 0 && c <= 100)) { alert('Coefficiente tra 1 e 100.'); return; }
   S.ateco.push({ codice: f.codice.value.trim(), descr: f.descr.value.trim(), coeff: c }); f.reset(); save();
 });
+document.getElementById('fAuto').addEventListener('submit', function (e) {
+  e.preventDefault(); var f = e.target;
+  S.auto = Object.assign({}, S.auto, { url: f.url.value.trim(), key: f.key.value.trim(), vendite: f.vendite.value, printify: f.printify.value, commissioni: f.commissioni.value });
+  save(); AUTO.sync();
+});
+document.getElementById('autoNow').addEventListener('click', function () { AUTO.sync(); });
 document.getElementById('fAna').addEventListener('submit', function (e) {
   e.preventDefault(); var f = e.target, A = {};
   ANA_K.forEach(function (k) { var v = f[k].value.trim(); A[k] = /^(cf|provNascita|prov|cciaa)$/.test(k) ? v.toUpperCase() : v; });
@@ -1006,6 +1038,104 @@ function datiConDocumenti() {
 }
 function separaDocumenti(d) { var m = d.documenti; delete d.documenti; return DOCS.metti(m).catch(function () {}); }
 
+/* ---------- Etsy e Printify in automatico ----------
+   Il Mac Mini scrive vendite_e_stampe.json; il ponte lo serve su GET /piva
+   (chiave x-piva-key). Qui si aggiunge solo cio' che manca, senza doppioni:
+   - vendite Etsy: una riga per giorno (somma dei pagamenti meno i rimborsi),
+     attivita' 47.x; i giorni gia' scritti a mano si confrontano soltanto;
+   - fatture Etsy: una per mese chiuso (commissioni del registro pagamenti);
+   - Printify: una spesa per ordine in produzione, in dollari, segnata "stima". */
+var AUTO = (function () {
+  var msg = '', diff = [], evidenza = false;
+  function cfg() { return S.auto || {}; }
+  function atecoEtsy() { var a = S.ateco.filter(function (x) { return /^47/.test(x.codice); })[0]; return a ? a.codice : null; }
+  function fineMese(m) { var d = new Date(+m.slice(0, 4), +m.slice(5, 7), 0); return m + '-' + ('0' + d.getDate()).slice(-2); }
+  function applica(d) {
+    var c = cfg(), n = { v: 0, vu: 0, f: 0, p: 0 }; diff = [];
+    var at = atecoEtsy();
+    // --- vendite per giorno
+    if (d.etsy && d.etsy.ok !== false && at) {
+      var gg = {};
+      (d.etsy.vendite || []).forEach(function (v) {
+        if (/cancel/i.test(v.stato || '') || v.valuta && v.valuta !== 'EUR') return;
+        var g = gg[v.data] = gg[v.data] || { imp: 0, n: 0, paesi: {}, ids: [] };
+        g.imp += (v.pagato || 0) - (v.rimborsato || 0); g.n += v.pezzi || 1; g.paesi[v.paese || '?'] = 1; g.ids.push(v.ordine);
+      });
+      Object.keys(gg).sort().forEach(function (day) {
+        var g = gg[day], imp = r2(g.imp);
+        if (S.regime.inizio && day < S.regime.inizio) return;
+        var auto = S.vendite.filter(function (x) { return x.fonte === 'etsy' && x.data === day; })[0];
+        var mano = S.vendite.filter(function (x) { return !x.fonte && x.data === day && x.ateco === at; });
+        var descr = 'Etsy: ' + g.n + (g.n === 1 ? ' articolo' : ' articoli') + ' (' + Object.keys(g.paesi).join(', ') + ')';
+        if (auto) {
+          if (Math.abs(auto.importo - imp) > 0.004) { auto.importo = imp; auto.descr = descr; auto.ordini = g.ids; n.vu++; }
+          if (imp <= 0) { S.vendite = S.vendite.filter(function (x) { return x !== auto; }); n.vu++; }
+          return;
+        }
+        if (mano.length) {
+          var tot = r2(mano.reduce(function (t, x) { return t + x.importo; }, 0));
+          if (Math.abs(tot - imp) > 0.004) diff.push(dIt(day) + ': scritto ' + eur(tot) + ', Etsy ' + eur(imp));
+          return;
+        }
+        if (day < (c.vendite || '9999') || imp <= 0) {
+          if (imp > 0 && day >= (S.regime.inizio || '0')) diff.push(dIt(day) + ': su Etsy ' + eur(imp) + ', nell\'app niente');
+          return;
+        }
+        S.vendite.push({ id: uid(), data: day, ateco: at, importo: imp, descr: descr, fonte: 'etsy', ordini: g.ids }); n.v++;
+      });
+    }
+    // --- fattura mensile Etsy
+    if (d.etsy && d.etsy.commissioni) d.etsy.commissioni.forEach(function (f) {
+      if (!f.chiuso || !(f.importo > 0) || f.mese < (c.commissioni || '9999')) return;
+      var gia = S.spese.filter(function (x) { return /^Etsy/i.test(x.fornitore) && x.data.slice(0, 7) === f.mese; })[0];
+      if (gia) { if (gia.fonte === 'etsy' && Math.abs(gia.importo - f.importo) > 0.004) { gia.importo = f.importo; n.f++; } return; }
+      var dd = fineMese(f.mese);
+      S.spese.push({ id: uid(), tipo: 'Fattura', data: dd, pagamento: dd, ricezione: dd, metodo: 'Addebito Etsy', fornitore: 'Etsy Ireland UC',
+        paese: 'UE', piva: 'si', natura: 'servizio', importo: f.importo, valuta: 'EUR', iva: null, ateco: at || '',
+        oggetto: 'Commissioni Etsy ' + MESI[+f.mese.slice(5) - 1].toLowerCase() + ' ' + f.mese.slice(0, 4), fonte: 'etsy' }); n.f++;
+    });
+    // --- ordini Printify
+    if (d.printify && d.printify.stampe) d.printify.stampe.forEach(function (o) {
+      if (!o.in_produzione || /cancel/i.test(o.stato || '') || !o.data || o.data < (c.printify || '9999')) return;
+      if (S.spese.some(function (x) { return x.printifyId === o.id; })) return;
+      var tot = (o.totale_cent || (o.costo_cent || 0) + (o.spedizione_cent || 0)) / 100;
+      if (!(tot > 0)) return;
+      var tit = (o.titoli && o.titoli[0] || '').split(',')[0].slice(0, 60);
+      S.spese.push({ id: uid(), tipo: 'Fattura', data: o.data, pagamento: o.data, ricezione: o.data, metodo: 'Carta di pagamento', fornitore: 'Printify Development SIA.',
+        paese: 'UE', piva: 'si', natura: 'bene', importo: r2(tot), valuta: 'USD', iva: null, ateco: at || '',
+        oggetto: 'Ordine Printify ' + (o.ordine_etsy_etichetta || o.id) + (tit ? ' · ' + tit : ''), fonte: 'printify', printifyId: o.id, stima: true }); n.p++;
+    });
+    return n;
+  }
+  function show() {
+    var st = document.getElementById('autoState'), bn = document.getElementById('autoBanner');
+    if (st) st.textContent = msg || (cfg().key ? 'Collegato.' : 'Non collegato: inserisci indirizzo e chiave.');
+    var dif = diff.length ? '<details style="margin-top:6px"><summary>Giorni diversi da Etsy (' + diff.length + ')</summary>' + diff.map(esc).join('<br>') + '</details>' : '';
+    if (bn) bn.innerHTML = msg && evidenza ? '<div class="note">🔄 ' + esc(msg) + dif + '</div>' : (dif ? '<div class="note">' + dif + '</div>' : '');
+    var f = document.getElementById('fAuto'), c = cfg();
+    if (f && document.activeElement && document.activeElement.form !== f) { f.url.value = c.url || ''; f.key.value = c.key || ''; f.vendite.value = c.vendite || ''; f.printify.value = c.printify || ''; f.commissioni.value = c.commissioni || ''; }
+  }
+  function sync() {
+    var c = cfg();
+    if (!c.url || !c.key) { show(); return Promise.resolve(); }
+    return fetch(c.url, { headers: { 'x-piva-key': c.key }, cache: 'no-store' }).then(function (r) {
+      if (r.status === 401) throw new Error('chiave non valida');
+      if (!r.ok) throw new Error('il Mac Mini non risponde (' + r.status + ')');
+      return r.json();
+    }).then(function (d) {
+      var n = applica(d), ora = (d.generato || '').replace('T', ' ').slice(0, 16), tot = n.v + n.vu + n.f + n.p;
+      var err = [d.etsy && d.etsy.errore ? 'Etsy: ' + d.etsy.errore : '', d.printify && d.printify.errore ? 'Printify: ' + d.printify.errore : ''].filter(Boolean).join(' · ');
+      msg = (tot ? 'Da Etsy e Printify: ' + [n.v ? n.v + ' vendite nuove' : '', n.vu ? n.vu + ' vendite aggiornate' : '', n.f ? n.f + ' fatture Etsy' : '', n.p ? n.p + ' ordini Printify (da correggere in euro)' : ''].filter(Boolean).join(', ') + '.' : 'Etsy e Printify: niente di nuovo.') +
+            ' Dati del Mac Mini delle ' + ora + '.' + (err ? ' Errore ' + err : '');
+      evidenza = !!(tot || err);
+      S.auto.ultimo = new Date().toISOString().slice(0, 16);
+      if (tot) save(); else show();
+      show();
+    }).catch(function (e) { msg = 'Etsy e Printify non aggiornati: ' + (e.message || e); evidenza = true; show(); });
+  }
+  return { sync: sync, show: show };
+})();
+
 /* ---------- file collegato in iCloud (Chrome/Edge: File System Access) ----------
    Il file comanda: all'apertura si legge il file e sostituisce i dati del browser;
    a ogni modifica il file viene riscritto. Il permesso del browser va rinnovato
@@ -1062,7 +1192,7 @@ var FILE = (function () {
       separaDocumenti(d);
       S = Object.assign(blank(), d);
       localStorage.setItem(KEY, JSON.stringify(S));
-      ultimo = 'letto alle ' + ora(); stato = 'ok'; render(); show();
+      ultimo = 'letto alle ' + ora(); stato = 'ok'; render(); show(); AUTO.sync();
     });
   }
   function scrivi() {
@@ -1080,9 +1210,9 @@ var FILE = (function () {
   }
   return {
     init: function () {
-      if (!ok) { show(); return; }
-      idb('get').then(function (h) { handle = h || null; if (!handle) { show(); return; } return apri(false); })
-        .catch(function () { show(); });
+      if (!ok) { show(); AUTO.sync(); return; }
+      idb('get').then(function (h) { handle = h || null; if (!handle) { show(); AUTO.sync(); return; } return apri(false); })
+        .catch(function () { show(); AUTO.sync(); });
     },
     write: function () {
       if (!handle || stato !== 'ok') return;
