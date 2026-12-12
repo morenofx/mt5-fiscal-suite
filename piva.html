@@ -205,6 +205,12 @@
       <datalist id="fornitoriList"></datalist>
       <input type="file" id="docLater" accept="application/pdf,image/*" hidden>
     </div>
+    <div class="card" id="dropPrintify" style="border-style:dashed">
+      <h2 style="margin-top:0">Fatture Printify (PDF)</h2>
+      <p class="hint" style="margin:0 0 10px">Trascina qui le fatture scaricate da Printify, anche tante insieme, oppure sceglile. Entrano solo quelle intestate alla tua partita IVA, in euro, con il PDF allegato; le altre vengono scartate. Quelle già registrate non si duplicano.</p>
+      <input type="file" id="pdfPrintify" accept="application/pdf" multiple>
+      <div id="esitoPrintify" class="hint" style="margin-top:10px;color:var(--text)"></div>
+    </div>
     <div class="grid" id="speseTiles" style="margin-bottom:14px"></div>
     <div class="card scroll" id="listSpese"></div>
     <div class="dl">
@@ -289,6 +295,7 @@
       <p class="hint" style="margin:0 0 10px">Servono per stampare l'F24 già compilato dalle Scadenze. Restano solo in questo browser e nel tuo file.</p>
       <form class="row" id="fAna">
         <div><label>Codice fiscale</label><input name="cf" maxlength="16" style="text-transform:uppercase"></div>
+        <div><label>Partita IVA</label><input name="piva" maxlength="13" style="text-transform:uppercase" placeholder="IT…"></div>
         <div><label>Cognome</label><input name="cognome"></div>
         <div><label>Nome</label><input name="nome"></div>
         <div><label>Data di nascita</label><input type="date" name="nascita"></div>
@@ -710,7 +717,7 @@ function dueHtml(s) {
 /* ---------- F24 compilato ----------
    Dalle scadenze ricava le righe dell'F24 (codici tributo) e prepara il modulo
    da stampare o ricopiare nell'home banking (sezione F24 ordinario). */
-var ANA_K = ['cf', 'cognome', 'nome', 'nascita', 'sesso', 'comuneNascita', 'provNascita', 'comune', 'prov', 'via', 'cciaa', 'inpsSede', 'inpsMatricola'];
+var ANA_K = ['cf', 'piva', 'cognome', 'nome', 'nascita', 'sesso', 'comuneNascita', 'provNascita', 'comune', 'prov', 'via', 'cciaa', 'inpsSede', 'inpsMatricola'];
 var COD_IVA_T = { 1: '6031', 2: '6032', 3: '6033', 4: '6034' };
 function importoScad(s) { var pg = S.pagati && S.pagati[dueKey(s)]; return pg && pg.importo != null ? pg.importo : s.imp; }
 function f24Righe(s) {
@@ -860,6 +867,24 @@ document.querySelector('#fSpesa [name=fornitore]').addEventListener('change', fu
   var f = e.target.form, last = S.spese.filter(function (s) { return s.fornitore === e.target.value.trim(); }).pop();
   if (last) ['paese', 'piva', 'natura', 'valuta', 'ateco', 'metodo', 'tipo'].forEach(function (k) { if (last[k] != null) f[k].value = last[k]; });
 });
+function mostraEsitoPrintify(p) {
+  var box = document.getElementById('esitoPrintify'); box.textContent = 'Leggo le fatture…';
+  p.then(function (e) {
+    var r = [];
+    if (e.ok.length) r.push('✅ Registrate ' + e.ok.length + ': ' + e.ok.join(', '));
+    if (e.gia.length) r.push('↔︎ Già presenti, collegato il PDF: ' + e.gia.join(', '));
+    if (e.scartate.length) r.push('⛔ Scartate (non vanno registrate): ' + e.scartate.join('; '));
+    if (e.errori.length) r.push('⚠️ ' + e.errori.join('; '));
+    box.innerHTML = r.map(esc).join('<br>') || 'Nessun file.';
+  });
+}
+document.getElementById('pdfPrintify').addEventListener('change', function (e) { var fs = e.target.files; if (fs.length) mostraEsitoPrintify(caricaFatturePrintify(fs)); e.target.value = ''; });
+(function () {
+  var z = document.getElementById('dropPrintify');
+  z.addEventListener('dragover', function (e) { e.preventDefault(); z.style.borderColor = 'var(--accent)'; });
+  z.addEventListener('dragleave', function () { z.style.borderColor = ''; });
+  z.addEventListener('drop', function (e) { e.preventDefault(); z.style.borderColor = ''; var fs = Array.prototype.filter.call(e.dataTransfer.files, function (f) { return /pdf$/i.test(f.name) || f.type === 'application/pdf'; }); if (fs.length) mostraEsitoPrintify(caricaFatturePrintify(fs)); });
+})();
 var docTarget = null, speseEdit = null;
 document.addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('[data-spesaedit],[data-spesasave]');
@@ -945,7 +970,7 @@ document.getElementById('fAuto').addEventListener('submit', function (e) {
 document.getElementById('autoNow').addEventListener('click', function () { AUTO.sync(); });
 document.getElementById('fAna').addEventListener('submit', function (e) {
   e.preventDefault(); var f = e.target, A = {};
-  ANA_K.forEach(function (k) { var v = f[k].value.trim(); A[k] = /^(cf|provNascita|prov|cciaa)$/.test(k) ? v.toUpperCase() : v; });
+  ANA_K.forEach(function (k) { var v = f[k].value.trim(); A[k] = /^(cf|piva|provNascita|prov|cciaa)$/.test(k) ? v.toUpperCase() : v; });
   S.anagrafica = A; save(); alert('Salvato.');
 });
 document.getElementById('fRegime').addEventListener('submit', function (e) {
@@ -1096,7 +1121,7 @@ function separaDocumenti(d) { var m = d.documenti; delete d.documenti; return DO
    - fatture Etsy: una per mese chiuso (commissioni del registro pagamenti);
    - Printify: una spesa per ordine in produzione, in dollari, segnata "stima". */
 var AUTO = (function () {
-  var msg = '', diff = [], evidenza = false;
+  var msg = '', diff = [], evidenza = false, mancanti = [];
   function cfg() { return S.auto || {}; }
   function atecoEtsy() { var a = S.ateco.filter(function (x) { return /^47/.test(x.codice); })[0]; return a ? a.codice : null; }
   function fineMese(m) { var d = new Date(+m.slice(0, 4), +m.slice(5, 7), 0); return m + '-' + ('0' + d.getDate()).slice(-2); }
@@ -1148,24 +1173,24 @@ var AUTO = (function () {
         paese: 'UE', piva: 'si', natura: 'servizio', importo: f.importo, valuta: 'EUR', iva: null, ateco: at || '',
         oggetto: 'Commissioni Etsy ' + MESI[+f.mese.slice(5) - 1].toLowerCase() + ' ' + f.mese.slice(0, 4), fonte: 'etsy' }); n.f++;
     });
-    // --- ordini Printify
+    // --- ordini Printify: NON diventano spese (l'API da' solo dollari e non dice se la fattura ha la
+    // P.IVA). Servono solo a ricordare quali fatture scaricare: la spesa entra dal PDF.
+    S.spese = S.spese.filter(function (x) { if (x.fonte === 'printify' && x.stima) { n.tolte = (n.tolte || 0) + 1; return false; } return true; });
+    mancanti = [];
     if (d.printify && d.printify.stampe) d.printify.stampe.forEach(function (o) {
       if (!o.in_produzione || /cancel/i.test(o.stato || '') || !o.data || o.data < (c.printify || '9999')) return;
-      if (S.spese.some(function (x) { return x.printifyId === o.id; })) return;
-      var tot = (o.totale_cent || (o.costo_cent || 0) + (o.spedizione_cent || 0)) / 100;
-      if (!(tot > 0)) return;
-      var tit = (o.titoli && o.titoli[0] || '').split(',')[0].slice(0, 60);
-      S.spese.push({ id: uid(), tipo: 'Fattura', data: o.data, pagamento: o.data, ricezione: o.data, metodo: 'Carta di pagamento', fornitore: 'Printify Development SIA.',
-        paese: 'UE', piva: 'si', natura: 'bene', importo: r2(tot), valuta: 'USD', iva: null, ateco: at || '',
-        oggetto: 'Ordine Printify ' + (o.ordine_etsy_etichetta || o.id) + (tit ? ' · ' + tit : ''), fonte: 'printify', printifyId: o.id, stima: true }); n.p++;
+      var ext = String(o.ordine_etsy || ''), scart = S.printifyScartate || [];
+      if (S.spese.some(function (x) { return x.printifyEsterno && x.printifyEsterno === ext; }) || scart.indexOf(ext) >= 0) return;
+      mancanti.push({ data: o.data, ext: ext, tit: (o.titoli && o.titoli[0] || '').split(',')[0].slice(0, 50) });
     });
     return n;
   }
   function show() {
     var st = document.getElementById('autoState'), bn = document.getElementById('autoBanner');
     if (st) st.textContent = msg || (cfg().key ? 'Collegato.' : 'Non collegato: inserisci indirizzo e chiave.');
+    var man = mancanti.length ? '<details style="margin-top:6px"><summary>Fatture Printify da scaricare e caricare in Spese (' + mancanti.length + ')</summary>' + mancanti.map(function (m) { return esc(dIt(m.data) + ' · ordine Etsy ' + m.ext + (m.tit ? ' · ' + m.tit : '')); }).join('<br>') + '</details>' : '';
     var dif = diff.length ? '<details style="margin-top:6px"><summary>Giorni diversi da Etsy (' + diff.length + ')</summary>' + diff.map(esc).join('<br>') + '</details>' : '';
-    if (bn) bn.innerHTML = msg && evidenza ? '<div class="note">🔄 ' + esc(msg) + dif + '</div>' : (dif ? '<div class="note">' + dif + '</div>' : '');
+    if (bn) bn.innerHTML = msg && evidenza ? '<div class="note">🔄 ' + esc(msg) + man + dif + '</div>' : (man || dif ? '<div class="note">' + man + dif + '</div>' : '');
     var f = document.getElementById('fAuto'), c = cfg();
     if (f && document.activeElement && document.activeElement.form !== f) { f.url.value = c.url || ''; f.key.value = c.key || ''; f.vendite.value = c.vendite || ''; f.printify.value = c.printify || ''; f.commissioni.value = c.commissioni || ''; }
   }
@@ -1177,9 +1202,9 @@ var AUTO = (function () {
       if (!r.ok) throw new Error('il Mac Mini non risponde (' + r.status + ')');
       return r.json();
     }).then(function (d) {
-      var n = applica(d), ora = (d.generato || '').replace('T', ' ').slice(0, 16), tot = n.v + n.vu + n.f + n.p;
+      var n = applica(d), ora = (d.generato || '').replace('T', ' ').slice(0, 16), tot = n.v + n.vu + n.f + (n.tolte || 0);
       var err = [d.etsy && d.etsy.errore ? 'Etsy: ' + d.etsy.errore : '', d.printify && d.printify.errore ? 'Printify: ' + d.printify.errore : ''].filter(Boolean).join(' · ');
-      msg = (tot ? 'Da Etsy e Printify: ' + [n.v ? n.v + ' vendite nuove' : '', n.vu ? n.vu + ' vendite collegate o aggiornate' : '', n.f ? n.f + ' fatture Etsy' : '', n.p ? n.p + ' ordini Printify (da correggere in euro)' : ''].filter(Boolean).join(', ') + '.' : 'Etsy e Printify: niente di nuovo.') +
+      msg = (tot ? 'Da Etsy e Printify: ' + [n.v ? n.v + ' vendite nuove' : '', n.vu ? n.vu + ' vendite collegate o aggiornate' : '', n.f ? n.f + ' fatture Etsy' : '', n.tolte ? n.tolte + ' stime Printify in dollari tolte (le spese Printify ora entrano dai PDF delle fatture)' : ''].filter(Boolean).join(', ') + '.' : 'Etsy e Printify: niente di nuovo.') +
             ' Dati del Mac Mini delle ' + ora + '.' + (err ? ' Errore ' + err : '');
       evidenza = !!(tot || err);
       S.auto.ultimo = new Date().toISOString().slice(0, 16);
@@ -1187,8 +1212,80 @@ var AUTO = (function () {
       show();
     }).catch(function (e) { msg = 'Etsy e Printify non aggiornati: ' + (e.message || e); evidenza = true; show(); });
   }
-  return { sync: sync, show: show };
+  return { sync: sync, show: show, mancanti: function () { return mancanti; } };
 })();
+
+/* ---------- fatture Printify dai PDF ----------
+   Si legge il testo del PDF (pdf.js). Entra solo la fattura intestata alla TUA partita IVA
+   ("Bill to ... VAT: IT...") e senza IVA lettone (VAT EUR 0.00 = cessione intra-UE): e' quella
+   che va registrata e integrata col reverse charge. Le altre si scartano e si ricordano. */
+var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+function caricaPdfjs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return new Promise(function (res, rej) {
+    var sc = document.createElement('script'); sc.src = PDFJS + 'pdf.min.js';
+    sc.onload = function () { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; res(window.pdfjsLib); };
+    sc.onerror = function () { rej(new Error('lettore PDF non scaricato (serve internet)')); };
+    document.head.appendChild(sc);
+  });
+}
+function testoPdf(file) {
+  return Promise.all([caricaPdfjs(), file.arrayBuffer()]).then(function (a) {
+    return a[0].getDocument({ data: a[1] }).promise;
+  }).then(function (pdf) {
+    var pag = []; for (var i = 1; i <= pdf.numPages; i++) pag.push(pdf.getPage(i).then(function (p) { return p.getTextContent(); }));
+    return Promise.all(pag).then(function (cc) { return cc.map(function (c) { return c.items.map(function (x) { return x.str; }).join(' '); }).join(' ').replace(/\s+/g, ' '); });
+  });
+}
+var MESI_EN = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function dataEn(t) {
+  var m = String(t || '').match(/([A-Za-z]{3})[a-z]*\.? (\d{1,2}), (\d{4})/); if (!m) return '';
+  var mm = MESI_EN[m[1].toLowerCase()]; return mm ? m[3] + '-' + ('0' + mm).slice(-2) + '-' + ('0' + m[2]).slice(-2) : '';
+}
+function leggiFatturaPrintify(t) {
+  if (!/Printify/i.test(t) || !/Invoice/i.test(t)) return null;
+  var g = function (re) { var m = t.match(re); return m ? m[1] : ''; };
+  var tot = g(/Invoice total:?\s*EUR\s*([\d.,]+)/i), ivaLv = g(/\bVAT\s+EUR\s*([\d.,]+)\s+Invoice total/i);
+  var billTo = (t.split(/Bill to/i)[1] || '').split(/Invoice total|Billing currency/i)[0];
+  var item = g(/Total\s*paid\s+(.+?)\s+(?:SKU|\d+\s+EUR)/i);
+  return {
+    numero: g(/Invoice #\s*([\d.]+)/i), data: dataEn(g(/Issue date:\s*([A-Za-z]+\.? \d{1,2}, \d{4})/i)),
+    pagata: dataEn(g(/Paid:\s*([A-Za-z]+\.? \d{1,2}, \d{4})/i)), esterno: g(/External Order ID:\s*(\d+)/i), ordine: g(/\bOrder ID:\s*([\d.]+)/i),
+    piva: ((billTo.match(/VAT:?\s*([A-Z]{2}\s?\d{8,12})/) || [])[1] || '').replace(/\s/g, ''), nome: billTo.trim().slice(0, 60),
+    totale: tot ? +tot.replace(',', '') : NaN, ivaLv: ivaLv ? +ivaLv.replace(',', '') : 0, eur: /Billing currency:\s*EUR/i.test(t) || /EUR/.test(tot ? 'EUR' : ''),
+    articolo: item.replace(/\.\.\.$/, '').split(',')[0].trim().slice(0, 60)
+  };
+}
+function caricaFatturePrintify(files) {
+  var esito = { ok: [], gia: [], scartate: [], errori: [] }, A = S.anagrafica = S.anagrafica || {};
+  var at = (S.ateco.filter(function (x) { return /^47/.test(x.codice); })[0] || {}).codice || '';
+  var giro = Array.prototype.reduce.call(files, function (p, file) {
+    return p.then(function () { return testoPdf(file); }).then(function (t) {
+      var f = leggiFatturaPrintify(t);
+      if (!f || !f.numero || !(f.totale > 0) || !f.data) { esito.errori.push(file.name + ': non sembra una fattura Printify'); return; }
+      // La tua P.IVA: dalle Impostazioni; se manca, la impara dalla prima fattura intestata a te (cognome).
+      if (!A.piva && f.piva && A.cognome && new RegExp(A.cognome, 'i').test(f.nome)) A.piva = f.piva;
+      var mia = A.piva && f.piva && f.piva.replace(/^IT/, '') === String(A.piva).replace(/^IT/i, '');
+      if (!mia || f.ivaLv > 0) {
+        esito.scartate.push(file.name + ' (' + dIt(f.data) + ', ' + eur(f.totale) + '): ' + (!f.piva ? 'senza partita IVA' : !mia ? 'P.IVA ' + f.piva + ' non è la tua' : 'con IVA lettone, niente reverse charge'));
+        S.printifyScartate = S.printifyScartate || []; if (f.esterno && S.printifyScartate.indexOf(f.esterno) < 0) S.printifyScartate.push(f.esterno);
+        return;
+      }
+      var gia = S.spese.filter(function (x) { return x.fattura === f.numero; })[0] ||
+                S.spese.filter(function (x) { return /^Printify/i.test(x.fornitore) && x.data === f.data && Math.abs(x.importo - f.totale) < 0.005 && !x.fattura; })[0];
+      if (gia) {   // gia' registrata (es. da Fiscozen): si collega il numero e il PDF
+        gia.fattura = f.numero; if (f.esterno) gia.printifyEsterno = f.esterno;
+        esito.gia.push(dIt(f.data) + ' ' + eur(f.totale));
+        return gia.doc ? null : DOCS.allega(gia, file);
+      }
+      var sp = { id: uid(), tipo: 'Fattura', data: f.data, pagamento: f.pagata || f.data, ricezione: f.data, metodo: 'Carta di pagamento',
+        fornitore: 'Printify Development SIA.', paese: 'UE', piva: 'si', natura: 'bene', importo: r2(f.totale), valuta: 'EUR', iva: null, ateco: at,
+        oggetto: (f.articolo || 'Produzione Printify') + (f.esterno ? ' · ordine Etsy ' + f.esterno : ''), fonte: 'pdf', fattura: f.numero, printifyEsterno: f.esterno };
+      return DOCS.allega(sp, file).then(function () { S.spese.push(sp); esito.ok.push(dIt(f.data) + ' ' + eur(f.totale)); });
+    }).catch(function (e) { esito.errori.push(file.name + ': ' + (e.message || e)); });
+  }, Promise.resolve());
+  return giro.then(function () { save(); return esito; });
+}
 
 /* ---------- file collegato in iCloud (Chrome/Edge: File System Access) ----------
    Il file comanda: all'apertura si legge il file e sostituisce i dati del browser;
