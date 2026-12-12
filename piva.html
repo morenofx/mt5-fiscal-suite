@@ -73,6 +73,12 @@
   tr.month td { background: rgba(59,130,246,.16); color: #fff; font-weight: 700; border-bottom: 1px solid rgba(59,130,246,.35); }
   tr.month td:first-child { border-left: 3px solid var(--accent); }
   tr.month .chips { display: block; margin-top: 4px; font-weight: 500; }
+  .chart { width: 100%; height: auto; display: block; }
+  .chart text { fill: var(--dim); font-size: 11px; font-family: inherit; }
+  .chart .tot { fill: var(--text); font-size: 10.5px; font-weight: 600; }
+  .chart rect.cb:hover { opacity: .8; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: var(--dim); align-items: center; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
   .tag.a0 { color: #60a5fa; border-color: rgba(96,165,250,.45); background: rgba(96,165,250,.12); }
   .tag.a1 { color: #fbbf24; border-color: rgba(251,191,36,.45); background: rgba(251,191,36,.12); }
   .tag.a2 { color: #34d399; border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.12); }
@@ -138,6 +144,8 @@
     <div id="autoBanner"></div>
     <div id="setupWarn"></div>
     <div class="grid" id="tiles"></div>
+    <h2>Incassi mese per mese</h2>
+    <div class="card" id="chartMesi"></div>
     <h2>Incassi per attività</h2>
     <div class="card scroll" id="perAteco"></div>
     <h2>Prossime scadenze</h2>
@@ -572,6 +580,7 @@ function render() {
   else if (inpsAnno(y).stimato) warn.push('Valori INPS ' + y + ' non ancora inseriti: uso quelli dell\'ultimo anno noto.');
   document.getElementById('setupWarn').innerHTML = warn.map(function (w) { return '<div class="note">' + esc(w) + '</div>'; }).join('');
   var pct = c.limite ? Math.min(100, c.ricavi / c.limite * 100) : 0;
+  document.getElementById('chartMesi').innerHTML = graficoMesi(y);
   document.getElementById('tiles').innerHTML =
     '<div class="tile green"><div class="k">Incassi ' + y + '</div><div class="v">' + eur(c.ricavi, 0) + '</div><div class="s">' + c.nVendite + ' vendite</div></div>' +
     '<div class="tile"><div class="k">Puoi incassare ancora</div><div class="v">' + eur(Math.max(0, c.limite - c.ricavi), 0) + '</div><div class="s">limite ' + y + ': ' + eur(c.limite, 0) + (c.giorni.g < c.giorni.tot ? ' (rapportato a ' + c.giorni.g + ' giorni)' : '') + '</div><div class="bar"><i style="width:' + pct.toFixed(1) + '%"></i></div></div>' +
@@ -762,6 +771,44 @@ function apriF24(data) {
   var w = window.open('', '_blank');
   if (!w) { alert('Il browser ha bloccato la finestra: consenti i popup per questa pagina.'); return; }
   w.document.open(); w.document.write(f24Html(data)); w.document.close();
+}
+/* ---------- grafico incassi per mese (SVG, colori delle attivita') ---------- */
+var COL_ATECO = ['#60a5fa', '#fbbf24', '#34d399', '#f472b6'];
+function graficoMesi(y) {
+  var codici = S.ateco.map(function (a) { return a.codice; }), M = [];
+  for (var m = 0; m < 12; m++) M.push({ per: {}, tot: 0 });
+  S.vendite.forEach(function (v) {
+    if (v.data.slice(0, 4) != y) return;
+    var x = M[+v.data.slice(5, 7) - 1]; x.per[v.ateco] = (x.per[v.ateco] || 0) + v.importo; x.tot += v.importo;
+  });
+  var max = Math.max.apply(null, M.map(function (x) { return x.tot; }));
+  if (!(max > 0)) return '<div class="empty">Nessuna vendita nel ' + y + '.</div>';
+  // scala "tonda" per le righe guida
+  var passo = Math.pow(10, Math.floor(Math.log10(max))), top = Math.ceil(max / passo) * passo;
+  if (top / passo > 6) passo *= 2; top = Math.ceil(max / passo) * passo;
+  var W = 760, H = 260, L = 52, R = 10, T = 18, B = 26, cw = (W - L - R) / 12, bw = Math.min(38, cw * 0.62);
+  var Y = function (v) { return T + (H - T - B) * (1 - v / top); };
+  var o = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Incassi mese per mese ' + y + '">';
+  for (var g = 0; g <= top + 0.001; g += passo) {
+    o += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(g) + '" y2="' + Y(g) + '" stroke="var(--border)" stroke-width="1"' + (g ? ' stroke-dasharray="3 4"' : '') + '/>' +
+         '<text x="' + (L - 8) + '" y="' + (Y(g) + 4) + '" text-anchor="end">' + eur(g, 0).replace(' €', '') + '</text>';
+  }
+  M.forEach(function (x, i) {
+    var cx = L + cw * i + cw / 2, base = 0;
+    codici.concat(Object.keys(x.per).filter(function (c) { return codici.indexOf(c) < 0; })).forEach(function (c, k) {
+      var v = x.per[c]; if (!v) return;
+      var y1 = Y(base + v), y0 = Y(base), h = Math.max(1, y0 - y1);
+      o += '<rect class="cb" x="' + (cx - bw / 2) + '" y="' + y1 + '" width="' + bw + '" height="' + h + '" rx="3" fill="' + COL_ATECO[k % 4] + '"><title>' + MESI[i] + ' ' + y + ' · ' + c + ': ' + eur(v) + '</title></rect>';
+      base += v;
+    });
+    if (x.tot) o += '<text class="tot" x="' + cx + '" y="' + (Y(x.tot) - 5) + '" text-anchor="middle">' + eur(x.tot, 0).replace(' €', '') + '</text>';
+    o += '<text x="' + cx + '" y="' + (H - 8) + '" text-anchor="middle">' + MESI[i].slice(0, 3) + '</text>';
+  });
+  o += '</svg><div class="legend">' + codici.map(function (c, k) {
+    var t = M.reduce(function (s, x) { return s + (x.per[c] || 0); }, 0);
+    return '<span><i style="background:' + COL_ATECO[k % 4] + '"></i>' + esc(c) + ' · ' + eur(t) + '</span>';
+  }).join('') + '<span style="margin-left:auto">Passa sopra una barra per il dettaglio</span></div>';
+  return o;
 }
 function tabellaMesi(arr, riga, somma, head) {
   var out = '<table><tr>' + head + '</tr>', perM = {};
