@@ -361,6 +361,12 @@
       <div id="verificaSection" class="card"></div>
       </section>
 
+      <!-- ============ STATO INVII ============ -->
+      <section class="pagina" id="pg-invii">
+      <h2 class="pagina-titolo">📮 Stato invii</h2>
+      <div id="inviiSection" class="card"></div>
+      </section>
+
       <!-- ============ GRAFICI ============ -->
       <section class="pagina" id="pg-grafici">
       <h2 class="pagina-titolo">📈 Grafici</h2>
@@ -1349,7 +1355,7 @@
             }
             
             // Account info
-            let accountName = '', accountNumber = '', company = '', currency = 'USD', serverName = '', dataReport = '';
+            let accountName = '', accountNumber = '', company = '', currency = 'USD', serverName = '', dataReport = '', generatore = '';
             const valoreDopo = (row, etichetta) => {
               for (let c = 0; c < row.length; c++) {
                 if (String(row[c] || '').trim().toLowerCase() === etichetta) {
@@ -1384,6 +1390,14 @@
               // conto arrivano fino a dove servono, e a scegliere fra due report
               // dello stesso conto.
               if (c0 === 'Date:') dataReport = c3;
+              if (c0 === 'Generator:') generatore = c3;
+            }
+            // I .csv dello script/EA chiudono con "Rebuilt balance:,<saldo>,OK|MISMATCH":
+            // dice se la storia letta dal terminale era completa quando e' partito l'invio.
+            let saldoFile = '';
+            for (let i = data.length - 1; i >= Math.max(0, data.length - 6); i--) {
+              const r = data[i] || [];
+              if (String(r[0] || '') === 'Rebuilt balance:') { saldoFile = String(r[2] || '').trim().toUpperCase(); break; }
             }
             
             // Senza numero di conto non c'e' niente da attribuire: il file non e'
@@ -1713,6 +1727,7 @@
               totalInternalIn, totalInternalOut, totalPnlAdj, totalPromo, totalReversals,
               minDate: trades.length > 0 ? trades[0].date : null,
               maxDate: trades.length > 0 ? trades[trades.length-1].date : null,
+              generatore, saldoFile,
               fileName: file.name
             });
           } catch (e) { reject(e); }
@@ -2047,6 +2062,7 @@
         </div>`;
       });
       renderVerifica();
+      renderInvii();
       if (pagina === 'pg-grafici') renderCharts();
       mostraSoloAnno(annoAperto);
       buildMenu();
@@ -2109,6 +2125,7 @@
         h += '<div class="etichetta">Risultati</div>';
         h += voce('pg-riepilogo', '📊 Riepilogo');
         h += voce('pg-verifica', '🔍 Verifica dati', { coda: _esitoVerifica() });
+        h += voce('pg-invii', '📮 Stato invii', { coda: _codaInvii() });
         h += voce('pg-grafici', '📈 Grafici');
         if (anni.length) {
           h += '<div class="etichetta">Anni</div>';
@@ -2555,6 +2572,83 @@
 
       ultimaVerifica = checks;
       return checks;
+    }
+
+
+    // ==================== STATO INVII ====================
+    // Un colpo d'occhio su tutti i conti: quando e' arrivato l'ultimo report,
+    // da dove (EA/script che invia da solo o export a mano) e se basta per
+    // l'anno da dichiarare. Le regole sono qui, non nella testa di chi guarda.
+    function statoInvii() {
+      const oggi = new Date();
+      const anno = oggi.getFullYear();
+      const chiuso = anno - 1;                       // ultimo anno intero, quello da dichiarare
+      const dicembre = oggi.getMonth() === 11;
+      const inizioAnno = `${anno}-01-01`;
+      return accounts.map(a => {
+        const d = dataReportISO(a.dataReport);
+        const auto = /Esporta_Report_Dichiarazione/i.test(a.generatore || '');
+        const ext = (String(a.fileName || '').match(/\.(\w+)$/) || ['', '?'])[1].toLowerCase();
+        const fonte = auto ? 'EA / script (invio automatico)' : `export a mano (.${ext})`;
+        const saldo = a.valoreFinale || 0;
+        const vuoto = saldo < 0.01;
+        const ultimoMov = (a.balanceTimeline || []).reduce((m, e) => (e.date && e.date > m ? e.date : m), null);
+        let esito, nota;
+        if (!d) { esito = 'error'; nota = 'il report non ha la data di generazione: rimandalo'; }
+        else if (a.saldoFile === 'MISMATCH') { esito = 'error'; nota = 'quando e\' partito il saldo non tornava (storia incompleta): rimandalo'; }
+        else if (vuoto && ultimoMov && FX.toISO(ultimoMov) <= d) { esito = 'ok'; nota = 'conto vuoto, nessun movimento dopo il report: non serve rimandarlo'; }
+        else if (d < inizioAnno) { esito = 'error'; nota = `generato prima della fine del ${chiuso}: manca una parte dell'anno, rimandalo`; }
+        else if (dicembre) {
+          esito = 'warn';
+          nota = auto ? `il 1 gennaio ${anno + 1} l'EA lo rimanda da solo con tutto il ${anno}` : `dopo il 1 gennaio ${anno + 1} va rimandato a mano (o metti l'EA su quel conto)`;
+        } else { esito = 'ok'; nota = `copre tutto il ${chiuso}`; }
+        return { a, d, fonte, auto, saldo, esito, nota };
+      }).sort((x, y) => (x.a.displayCompany || x.a.company || '').localeCompare(y.a.displayCompany || y.a.company || '') ||
+                        String(x.a.accountNumber).localeCompare(String(y.a.accountNumber)));
+    }
+
+    function _codaInvii() {
+      try {
+        const s = statoInvii();
+        const r = s.filter(x => x.esito === 'error').length, g = s.filter(x => x.esito === 'warn').length;
+        return r ? '🔴 ' + r : (g ? '🟡 ' + g : '🟢');
+      } catch (e) { return ''; }
+    }
+
+    function renderInvii() {
+      const el = document.getElementById('inviiSection');
+      if (!el) return;
+      if (!accounts.length) { el.innerHTML = ''; return; }
+      const s = statoInvii();
+      const nR = s.filter(x => x.esito === 'error').length, nG = s.filter(x => x.esito === 'warn').length;
+      const nAuto = s.filter(x => x.auto).length;
+      const pallino = e => `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${e === 'ok' ? 'var(--green)' : (e === 'warn' ? 'var(--gold)' : 'var(--red)')};"></span>`;
+      let mancanti = null;
+      try { mancanti = eseguiVerifiche().find(c => c.titolo === 'Conti collegati di cui manca il report'); } catch (e) {}
+      const testa = nR
+        ? `<div class="status error" style="font-size:14px;">🔴 ${nR} ${nR === 1 ? 'conto da rimandare' : 'conti da rimandare'}${nG ? `, 🟡 ${nG} da rimandare dopo il 1 gennaio` : ''}.</div>`
+        : (nG ? `<div class="status" style="background:var(--gold-dim);border:1px solid rgba(245,158,11,0.4);color:var(--gold);font-size:14px;">🟡 Tutto a posto per ora: ${nG} ${nG === 1 ? 'conto va rimandato' : 'conti vanno rimandati'} dopo il 1 gennaio.</div>`
+             : `<div class="status success" style="font-size:14px;">🟢 Tutti i ${s.length} report sono aggiornati.</div>`);
+      el.innerHTML = `<div class="card-title">📮 Stato invii</div>
+        ${testa}
+        <div style="font-size:12px;color:var(--text-dim);margin:8px 0 10px;">${s.length} conti · ${nAuto} arrivati dall'EA/script · ${s.length - nAuto} da export a mano</div>
+        <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead><tr style="text-align:left;color:var(--text-muted);border-bottom:1px solid var(--border);">
+            <th style="padding:6px 4px;"></th><th>Broker</th><th>Conto</th><th style="text-align:right;">Saldo</th>
+            <th style="text-align:right;">Ultimo invio</th><th style="padding-left:12px;">Da dove</th><th style="padding-left:12px;">Stato</th></tr></thead>
+          <tbody>${s.map(x => `<tr style="border-bottom:1px solid var(--border);">
+            <td style="padding:7px 4px;">${pallino(x.esito)}</td>
+            <td>${x.a.displayCompany || x.a.company || '—'}</td>
+            <td style="font-family:'JetBrains Mono',monospace;">${x.a.accountNumber}</td>
+            <td style="text-align:right;font-family:'JetBrains Mono',monospace;">${x.saldo.toFixed(2)} ${x.a.currency}</td>
+            <td style="text-align:right;font-family:'JetBrains Mono',monospace;">${dataReportBreve(x.a.dataReport) || '—'}</td>
+            <td style="padding-left:12px;color:var(--text-dim);">${x.fonte}</td>
+            <td style="padding-left:12px;color:var(--text-dim);">${x.nota}</td></tr>`).join('')}</tbody>
+        </table></div>
+        ${mancanti && mancanti.righe.length ? `<div style="margin-top:14px;font-size:12px;color:var(--text-dim);">
+          <strong style="color:${mancanti.esito === 'error' ? 'var(--red)' : (mancanti.esito === 'warn' ? 'var(--gold)' : 'var(--green)')};">Conti mancanti:</strong>
+          compaiono nei trasferimenti ma non hanno un report (${mancanti.righe.length}).
+          <a onclick="apriPagina('pg-verifica')" style="cursor:pointer;color:var(--blue);">Vedi in Verifica dati</a></div>` : ''}`;
     }
 
     function renderVerifica() {
