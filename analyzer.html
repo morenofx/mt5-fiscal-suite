@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-11"></script>
+  <script src="fx.js?v=2026-12-13"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -2424,6 +2424,7 @@
       // manca dal quadro RW.
       const noti = accounts.map(a => a.accountNumber).filter(Boolean);
       const controparti = {};
+      const origineCp = {};
       accounts.forEach(a => (a.balanceTimeline || []).forEach(e => {
         if (!e.isInternalIn && !e.isInternalOut) return;
         const com = e.comment || '';
@@ -2440,8 +2441,24 @@
           if (noti.some(x => cifre.indexOf(x) !== -1 || x.indexOf(cifre) !== -1)) continue;
           const k = tok + '|' + a.currency;
           controparti[k] = (controparti[k] || 0) + (e.amount || 0);
+          // Da quale conto tuo passa il giroconto: i giroconti avvengono dentro
+          // lo stesso broker, quindi il broker della controparte e' quello del
+          // conto d'origine. Cosi' l'app dice da sola dove andare a cercarla.
+          const o = origineCp[tok] || (origineCp[tok] = { conti: new Set(), broker: new Set(), commenti: [] });
+          o.conti.add(a.accountNumber);
+          o.broker.add(a.displayCompany || a.company || 'broker non riconosciuto');
+          if (o.commenti.length < 5 || /\bIB\b/i.test(com)) o.commenti.push(com);
         }
       }));
+      // Che cosa sembra la controparte, dal riferimento e dai commenti.
+      const tipoCp = (tok) => {
+        const o = origineCp[tok]; const coms = o ? o.commenti.join(' ') : '';
+        if (/\bIB\b/i.test(coms)) return 'conto IB (provvigioni da segnalazione): nessun report di trading, verificalo con una nota';
+        if (/cw$/i.test(tok) || /wallet/i.test(tok) || /^[A-Z]{3}\d{5,}$/.test(tok))
+          return 'wallet del broker: nessun report MT5, il saldo a fine anno va preso dall\'area clienti';
+        if (/live_/i.test(tok)) return 'conto su un altro server (spesso MT4): report a parte';
+        return 'conto di trading dello stesso broker: se e\' tuo, esporta il suo report';
+      };
       const chiavi = Object.keys(controparti).sort((x, z) => Math.abs(controparti[z]) - Math.abs(controparti[x]));
       const daFare = chiavi.filter(k => !contropartiOk[k.split('|')[0]]);
       const uscite = daFare.filter(k => controparti[k] < -0.005);
@@ -2450,7 +2467,9 @@
           const [tok, cur] = k.split('|');
           const v = controparti[k];
           const verso = v > 0 ? 'ricevuti da lui' : 'inviati a lui';
-          const testa = `${tok}: ${verso} ${Math.abs(v).toFixed(2)} ${cur}`;
+          const oc = origineCp[tok];
+          const dove = oc ? ` — <strong>${[...oc.broker].join(' / ')}</strong>, dal tuo conto ${[...oc.conti].join(', ')}` : '';
+          const testa = `${tok}: ${verso} ${Math.abs(v).toFixed(2)} ${cur}${dove}`;
           const ok = contropartiOk[tok];
           if (ok) {
             return `<span style="color:var(--green);">✔</span> ${testa} — <em>verificato il ${ok.data}: ${ok.nota}</em> ` +
@@ -2459,8 +2478,7 @@
           // Un wallet del broker (suffisso CW, o la parola wallet) non e' un conto
           // di trading: non esiste un report MT5 da esportare, ma il saldo che vi
           // resta a fine anno e' comunque denaro detenuto all'estero.
-          const isWallet = /cw$/i.test(tok) || /wallet/i.test(tok);
-          const sugg = isWallet ? ' — sembra un wallet del broker: nessun report MT5 da esportare, il saldo a fine anno va preso dal portale' : '';
+          const sugg = ` — <em>${tipoCp(tok)}</em>`;
           return `${testa}${sugg} ` +
                  `<button onclick="segnaControparte('${tok}')" style="background:var(--green-dim);border:1px solid rgba(16,185,129,0.4);color:var(--green);border-radius:4px;font-size:10px;padding:1px 6px;cursor:pointer;">✓ verificata</button>`;
         });
