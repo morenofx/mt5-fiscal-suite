@@ -312,7 +312,7 @@
       <div class="card-title">📂 Carica Report MT5</div>
       <div id="dropZone" class="drop-zone" onclick="document.getElementById('fileInput').click()">
         <div class="icon">📊</div>
-        <p>Trascina qui i report MT5 (.xlsx o .html) <strong>o un'intera cartella</strong></p>
+        <p>Trascina qui i report MT5 (.xlsx, .html o .csv dello script) <strong>o un'intera cartella</strong></p>
         <p class="hint">💡 MT5 → Toolbox → Cronologia → Tasto destro → Report → Excel</p>
         <p class="hint" style="margin-top:6px;">📁 Supporto cartelle con sottodirectory (drag&drop o pulsanti sotto)</p>
       </div>
@@ -320,7 +320,7 @@
         <button type="button" class="btn btn-secondary" onclick="document.getElementById('fileInput').click()" style="flex:1;min-width:180px;">📄 Seleziona file</button>
         <button type="button" class="btn btn-secondary" onclick="document.getElementById('folderInput').click()" style="flex:1;min-width:180px;">📁 Seleziona cartella</button>
       </div>
-      <input type="file" id="fileInput" accept=".xlsx,.xls,.htm,.html" multiple style="display:none;" onchange="handleFiles(event)">
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.htm,.html,.csv" multiple style="display:none;" onchange="handleFiles(event)">
       <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none;" onchange="handleFiles(event)">
     </div>
     
@@ -751,7 +751,7 @@
     function traverseEntry(entry, fileList) {
       return new Promise(resolve => {
         if (entry.isFile) {
-          if (entry.name.match(/\.(xlsx?|html?)$/i)) {
+          if (entry.name.match(/\.(xlsx?|html?|csv)$/i)) {
             entry.file(file => { fileList.push(file); resolve(); }, () => resolve());
           } else {
             resolve();
@@ -785,7 +785,7 @@
       // (quella che arriva dalla cartella collegata).
       const allFiles = Array.isArray(event) ? event : Array.from(event.target.files);
       // Filtra solo gli xlsx (anche da cartelle che contengono altro)
-      const files = allFiles.filter(f => f.name.match(/\.(xlsx?|html?)$/i));
+      const files = allFiles.filter(f => f.name.match(/\.(xlsx?|html?|csv)$/i));
       const dz = document.getElementById('dropZone');
       
       if (files.length === 0) {
@@ -933,7 +933,7 @@
           // vecchi export o file che non devono entrare nei conti.
           if (nome.startsWith('_') || nome.startsWith('.')) continue;
           out.push(...await fileDallaCartella(h, dentro + nome + '/'));
-        } else if (/\.(xlsx?|html?)$/i.test(nome) && !nome.startsWith('.')) {
+        } else if (/\.(xlsx?|html?|csv)$/i.test(nome) && !nome.startsWith('.')) {
           const f = await h.getFile();
           // Il nome mostrato include la sottocartella, per capire da dove viene.
           out.push(new File([f], dentro + nome, { type: f.type, lastModified: f.lastModified }));
@@ -984,7 +984,7 @@
         return false;
       }
       if (files.length === 0) {
-        showStatus('⚠️ Nella cartella ' + dir.name + ' non c\'e\' nessun report .xlsx o .html.', true);
+        showStatus('⚠️ Nella cartella ' + dir.name + ' non c\'e\' nessun report .xlsx, .html o .csv.', true);
         await renderCartella();
         return false;
       }
@@ -1189,6 +1189,25 @@
       return righe;
     }
 
+    // CSV con virgolette (RFC 4180): campi tra "" se contengono virgole o a capo.
+    function csvToAOA(testo) {
+      const righe = []; let riga = [], campo = '', dentro = false;
+      for (let i = 0; i < testo.length; i++) {
+        const c = testo[i];
+        if (dentro) {
+          if (c === '"') { if (testo[i + 1] === '"') { campo += '"'; i++; } else dentro = false; }
+          else campo += c;
+        } else if (c === '"') dentro = true;
+        else if (c === ',') { riga.push(campo); campo = ''; }
+        else if (c === '\n' || c === '\r') {
+          if (c === '\r' && testo[i + 1] === '\n') i++;
+          riga.push(campo); righe.push(riga); riga = []; campo = '';
+        } else campo += c;
+      }
+      if (campo !== '' || riga.length) { riga.push(campo); righe.push(riga); }
+      return righe;
+    }
+
     // Conversione numerica tollerante ai formati dei report.
     // L'export HTML di MT5 scrive i negativi come "- 24.13" (meno staccato) e usa
     // spazi come separatore delle migliaia: parseFloat vi restituisce NaN, e una
@@ -1311,10 +1330,17 @@
               let enc = 'utf-8';
               if (buf[0] === 0xFF && buf[1] === 0xFE) enc = 'utf-16le';
               else if (buf[0] === 0xFE && buf[1] === 0xFF) enc = 'utf-16be';
-              const testo = new TextDecoder(enc).decode(buf);
-              if (testo.indexOf('<') === -1) throw new Error('formato non riconosciuto: non e\' un .xlsx ne\' un report HTML di MT5');
-              data = htmlToAOA(testo);
-              if (data.length === 0) throw new Error('nessuna tabella trovata nel file HTML');
+              const testo = new TextDecoder(enc).decode(buf).replace(/^\uFEFF/, '');
+              // .csv dello script Esporta_Report_Dichiarazione (dal 13 dic 2026):
+              // stessa forma del report MT5 in inglese (Account:, Company:, Positions, Deals),
+              // quindi passa dagli stessi controlli di un .xlsx.
+              if (/^Trade History Report\r?\n/.test(testo) && testo.indexOf('<') === -1) {
+                data = csvToAOA(testo);
+              } else {
+                if (testo.indexOf('<') === -1) throw new Error('formato non riconosciuto: non e\' un .xlsx, un report HTML di MT5 o un .csv dello script');
+                data = htmlToAOA(testo);
+                if (data.length === 0) throw new Error('nessuna tabella trovata nel file HTML');
+              }
             }
             
             // Account info
