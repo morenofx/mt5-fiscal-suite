@@ -134,6 +134,7 @@
 </nav>
 
 <main>
+  <div id="permBar"></div>
   <div class="yearsel"><label for="anno" style="margin:0">Anno</label><select id="anno"></select></div>
 
   <!-- ======================= RIEPILOGO ======================= -->
@@ -1313,6 +1314,7 @@ var FILE = (function () {
   function ora() { return new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); }
   function show() {
     var st = document.getElementById('fileState'), bn = document.getElementById('fileBanner');
+    document.getElementById('permBar').innerHTML = '';
     document.getElementById('fileUnlink').hidden = !handle;
     if (!ok) {
       st.textContent = 'Questo browser non permette di collegare un file (serve Chrome o Edge). Qui usa «Scarica copia» e «Carica copia».';
@@ -1323,7 +1325,7 @@ var FILE = (function () {
     if (stato === 'permesso') {
       st.innerHTML = '';
       var b = '<div class="note"><strong>File ' + esc(handle.name) + ':</strong> il browser chiede di nuovo il permesso. <button class="btn small" id="fileReopen" style="margin-left:8px">Riapri il file</button></div>';
-      bn.innerHTML = b; st.innerHTML = b; return;
+      bn.innerHTML = ''; st.innerHTML = b; document.getElementById('permBar').innerHTML = b; return;
     }
     st.textContent = '💾 Collegato a ' + handle.name + (ultimo ? ' · ' + ultimo : '');
     bn.innerHTML = '<p class="hint" style="margin:-10px 0 14px">💾 ' + esc(handle.name) + (ultimo ? ' · ' + esc(ultimo) : '') + '</p>';
@@ -1355,7 +1357,7 @@ var FILE = (function () {
   function errore(e) { if (e && e.name === 'AbortError') return; alert('File: ' + (e && e.message || e)); }
   function apri(ask) {
     return perm(ask).then(function (p) {
-      if (p !== 'granted') { stato = 'permesso'; show(); return; }
+      if (p !== 'granted') { stato = 'permesso'; show(); AUTO.sync(); return; }
       return leggi();
     });
   }
