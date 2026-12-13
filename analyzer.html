@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-13"></script>
+  <script src="fx.js?v=2026-12-13b"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -410,6 +410,10 @@
   <script>
     // ==================== GLOBALS ====================
     let accounts = [];
+    // Estratti dei portafogli di appoggio dei broker (es. FxPro Wallet): solo
+    // controllo, NON entrano in RT/RW. I soldi si spostano sul conto MT5, che e'
+    // gia' nei report.
+    let portafogli = [];
     let yearlyData = {};
 
     // ---- CAMBI ----------------------------------------------------------
@@ -812,6 +816,15 @@
       nomeFile = nomeFile || {};
       for (const file of files) {
         try {
+          if (/\.csv$/i.test(file.name)) {
+            const pf = await leggiPortafoglio(file);
+            if (pf) {
+              const i = portafogli.findIndex(p => p.id === pf.id);
+              if (i === -1) portafogli.push(pf);
+              else if (pf.movimenti.length >= portafogli[i].movimenti.length) portafogli[i] = pf;
+              continue;
+            }
+          }
           const acc = await processFile(file);
           if (acc.accountNumber) {
             const viste = societaViste[acc.accountNumber] = societaViste[acc.accountNumber] || [];
@@ -999,7 +1012,7 @@
         await renderCartella();
         return false;
       }
-      accounts = []; yearlyData = {}; nomeFile = {}; societaViste = {};
+      accounts = []; portafogli = []; yearlyData = {}; nomeFile = {}; societaViste = {};
       await handleFiles(files);
       await renderCartella(files.length);
       return true;
@@ -2575,6 +2588,81 @@
     }
 
 
+
+    // ==================== PORTAFOGLI DEL BROKER ====================
+    // Estratto "Cronologia delle transazioni" del portafoglio FxPro (CSV):
+    // Date,Transaction ID,Payment Type,Status,Type,Amount,...,Final Amount,Final Amount Currency
+    // Si contano solo i movimenti approvati. Depositi in entrata; trasferimenti
+    // interni e prelievi in uscita verso il conto MT5 o la banca. Il saldo e'
+    // ricostruito: fa fede quello mostrato da FxPro.
+    async function leggiPortafoglio(file) {
+      const testo = (await file.text()).replace(/^\uFEFF/, '');
+      const prima = testo.split(/\r?\n/, 1)[0] || '';
+      if (!/Transaction ID/i.test(prima) || !/Payment Type/i.test(prima)) return null;
+      const aoa = csvToAOA(testo).filter(r => r.length > 1);
+      const h = aoa[0].map(x => String(x).trim().toLowerCase());
+      const col = n => h.indexOf(n);
+      const cD = col('date'), cS = col('status'), cT = col('type'), cA = col('final amount'), cA2 = col('amount'),
+            cC = col('final amount currency'), cC2 = col('currency'), cP = col('payment type');
+      const base = String(file.name).split('/').pop().replace(/\.csv$/i, '');
+      const mW = base.match(/W\d{5,}[A-Z]{3}/i);
+      const broker = (base.match(/^([A-Z]+)_/i) || [, 'FxPro'])[1];
+      const movimenti = [];
+      let valuta = '';
+      for (const r of aoa.slice(1)) {
+        const stato = String(r[cS] || '').trim().toLowerCase();
+        if (stato && !/approv/.test(stato)) continue;
+        const m = String(r[cD] || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s*(\d{1,2}:\d{2})?/);
+        if (!m) continue;
+        const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+        const tipo = String(r[cT] || '').trim();
+        const importo = Math.abs(numero(r[cA] !== undefined && r[cA] !== '' ? r[cA] : r[cA2]));
+        valuta = valuta || String(r[cC] || r[cC2] || '').trim();
+        const entra = /deposit/i.test(tipo);
+        movimenti.push({ iso, ora: m[4] || '', tipo, mezzo: String(r[cP] || '').trim(), importo, segno: entra ? 1 : -1 });
+      }
+      movimenti.sort((a, b) => (a.iso + a.ora).localeCompare(b.iso + b.ora));
+      return { id: mW ? mW[0].toUpperCase() : base, broker: broker.replace(/^fxpro$/i, 'FxPro'), file: file.name, valuta: valuta || 'EUR', movimenti };
+    }
+
+    function saldoPortafoglio(pf, finoISO) {
+      return pf.movimenti.filter(m => !finoISO || m.iso <= finoISO).reduce((s, m) => s + m.segno * m.importo, 0);
+    }
+
+    function renderPortafogli() {
+      if (!portafogli.length) return '';
+      const anno = new Date().getFullYear();
+      const righe = portafogli.map(pf => {
+        const ent = pf.movimenti.filter(m => m.segno > 0).reduce((s, m) => s + m.importo, 0);
+        const usc = pf.movimenti.filter(m => m.segno < 0).reduce((s, m) => s + m.importo, 0);
+        const oggi = saldoPortafoglio(pf);
+        const fineChiuso = saldoPortafoglio(pf, `${anno - 1}-12-31`);
+        const ultimo = pf.movimenti.length ? pf.movimenti[pf.movimenti.length - 1].iso : null;
+        const zero = Math.abs(oggi) < 0.01 && Math.abs(fineChiuso) < 0.01;
+        const nota = zero ? 'a zero: tutto passato sul conto MT5'
+          : (oggi < -0.01 ? 'saldo negativo: nell\'estratto mancano movimenti, riscaricalo completo'
+          : 'ci sono soldi fermi nel portafoglio: spostali sul conto MT5 o in banca');
+        return { pf, ent, usc, oggi, fineChiuso, ultimo, esito: zero ? 'ok' : 'warn', nota };
+      });
+      const p = e => `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${e === 'ok' ? 'var(--green)' : 'var(--gold)'};"></span>`;
+      return `<div class="card-title" style="margin-top:22px;">👛 Portafogli del broker</div>
+        <div style="font-size:12px;color:var(--text-dim);margin:0 0 10px;">Solo controllo: non entrano nei quadri RT/RW. Il portafoglio va tenuto a zero; a gennaio riscarica la cronologia di tutto l'anno.</div>
+        <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead><tr style="text-align:left;color:var(--text-muted);border-bottom:1px solid var(--border);">
+            <th style="padding:6px 4px;"></th><th>Broker</th><th>Portafoglio</th><th style="text-align:right;">Entrati</th><th style="text-align:right;">Usciti</th>
+            <th style="text-align:right;">Saldo</th><th style="text-align:right;">Ultimo movimento</th><th style="padding-left:12px;">Stato</th></tr></thead>
+          <tbody>${righe.map(x => `<tr style="border-bottom:1px solid var(--border);">
+            <td style="padding:7px 4px;">${p(x.esito)}</td>
+            <td>${x.pf.broker}</td>
+            <td style="font-family:'JetBrains Mono',monospace;">${x.pf.id}</td>
+            <td style="text-align:right;font-family:'JetBrains Mono',monospace;">${x.ent.toFixed(2)} ${x.pf.valuta}</td>
+            <td style="text-align:right;font-family:'JetBrains Mono',monospace;">${x.usc.toFixed(2)} ${x.pf.valuta}</td>
+            <td style="text-align:right;font-family:'JetBrains Mono',monospace;">${x.oggi.toFixed(2)} ${x.pf.valuta}</td>
+            <td style="text-align:right;font-family:'JetBrains Mono',monospace;">${x.ultimo ? x.ultimo.split('-').reverse().join('/') : '—'}</td>
+            <td style="padding-left:12px;color:var(--text-dim);">${x.nota}</td></tr>`).join('')}</tbody>
+        </table></div>`;
+    }
+
     // ==================== STATO INVII ====================
     // Un colpo d'occhio su tutti i conti: quando e' arrivato l'ultimo report,
     // da dove (EA/script che invia da solo o export a mano) e se basta per
@@ -2618,7 +2706,7 @@
     function renderInvii() {
       const el = document.getElementById('inviiSection');
       if (!el) return;
-      if (!accounts.length) { el.innerHTML = ''; return; }
+      if (!accounts.length) { el.innerHTML = portafogli.length ? '<div class="card-title">📮 Stato invii</div>' + renderPortafogli() : ''; return; }
       const s = statoInvii();
       const nR = s.filter(x => x.esito === 'error').length, nG = s.filter(x => x.esito === 'warn').length;
       const nAuto = s.filter(x => x.auto).length;
@@ -2648,7 +2736,8 @@
         ${mancanti && mancanti.righe.length ? `<div style="margin-top:14px;font-size:12px;color:var(--text-dim);">
           <strong style="color:${mancanti.esito === 'error' ? 'var(--red)' : (mancanti.esito === 'warn' ? 'var(--gold)' : 'var(--green)')};">Conti mancanti:</strong>
           compaiono nei trasferimenti ma non hanno un report (${mancanti.righe.length}).
-          <a onclick="apriPagina('pg-verifica')" style="cursor:pointer;color:var(--blue);">Vedi in Verifica dati</a></div>` : ''}`;
+          <a onclick="apriPagina('pg-verifica')" style="cursor:pointer;color:var(--blue);">Vedi in Verifica dati</a></div>` : ''}
+        ${renderPortafogli()}`;
     }
 
     function renderVerifica() {
@@ -3309,7 +3398,7 @@
       const n = Object.keys(contropartiOk).length;
       const avviso = n ? `\n\nLe ${n} note sulle controparti verificate restano salvate.` : '';
       if (!confirm('Cancellare tutti i report MT5 caricati?' + avviso)) return;
-      accounts = []; yearlyData = {}; nomeFile = {}; societaViste = {}; annoAperto = null; clearStorage();
+      accounts = []; portafogli = []; yearlyData = {}; nomeFile = {}; societaViste = {}; annoAperto = null; clearStorage();
       apriPagina('pg-report');
       document.getElementById('resultsSection').style.display = 'none';
       document.getElementById('currencySection').style.display = 'none';
