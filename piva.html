@@ -212,6 +212,7 @@
       <h2 style="margin-top:0">Fatture Printify (PDF)</h2>
       <p class="hint" style="margin:0 0 10px">Trascina qui le fatture scaricate da Printify, anche tante insieme, oppure sceglile. Entrano solo quelle intestate alla tua partita IVA, in euro, con il PDF allegato; le altre vengono scartate. Quelle già registrate non si duplicano.</p>
       <input type="file" id="pdfPrintify" accept="application/pdf" multiple>
+      <div style="margin-top:10px"><button class="btn ghost small" type="button" id="collegaCartella">📁 Collega la cartella iCloud delle fatture</button> <span id="statoCartella" class="hint"></span></div>
       <div id="esitoPrintify" class="hint" style="margin-top:10px;color:var(--text)"></div>
     </div>
     <div class="grid" id="speseTiles" style="margin-bottom:14px"></div>
@@ -890,7 +891,7 @@ document.addEventListener('click', function (e) {
   S.printifyScartate = S.printifyScartate || [];
   if (a.dataset.pdfskip != null) {
     if (S.printifyScartate.indexOf(ext) < 0) S.printifyScartate.push(ext);
-    esitoRigaMsg('⛔ Ordine ' + ext + ': tolto dai promemoria. Senza la tua partita IVA sulla fattura non è un acquisto intra-UE da te: non si registra come spesa e non va nel reverse charge. <a href="#" data-pdfundo="' + esc(ext) + '">annulla</a>');
+    esitoRigaMsg('⛔ Ordine ' + ext + ': tolto dai promemoria. Senza la tua partita IVA sulla fattura non è un acquisto intra-UE da te: non si registra come spesa e non va nel reverse charge. <a href="#" data-pdfundo="' + esc(ext) + '">rimettilo nell\'elenco</a>');
   } else {
     S.printifyScartate = S.printifyScartate.filter(function (x) { return x !== ext; });
     esitoRigaMsg('↩︎ Ordine ' + ext + ': rimesso nei promemoria.');
@@ -899,9 +900,14 @@ document.addEventListener('click', function (e) {
 });
 function esitoRigaMsg(html) {
   var bn = document.getElementById('autoBanner');
-  if (bn && !document.getElementById('esitoRiga')) bn.insertAdjacentHTML('afterend', '<div class="note" id="esitoRigaBox"><span id="esitoRiga"></span></div>');
+  if (bn && !document.getElementById('esitoRiga')) bn.insertAdjacentHTML('afterend', '<div class="note" id="esitoRigaBox"><a href="#" id="chiudiEsito" style="float:right;text-decoration:none" title="Chiudi">\u2715</a><span id="esitoRiga"></span></div>');
+  var box = document.getElementById('esitoRigaBox'); if (box) box.style.display = html ? '' : 'none';
   var b = document.getElementById('esitoRiga'); if (b) b.innerHTML = html;
 }
+document.addEventListener('click', function (e) {
+  if (!e.target.closest || !e.target.closest('#chiudiEsito')) return;
+  e.preventDefault(); var box = document.getElementById('esitoRigaBox'); if (box) box.style.display = 'none';
+});
 document.getElementById('pdfRiga').addEventListener('change', function (e) {
   var fs = e.target.files;
   if (fs.length) {
@@ -910,6 +916,17 @@ document.getElementById('pdfRiga').addEventListener('change', function (e) {
   }
   e.target.value = '';
 });
+function statoCartella() {
+  var t = document.getElementById('statoCartella'); if (!t) return;
+  DOCS.cartella().then(function (h) {
+    t.textContent = h ? 'collegata: ' + h.name + ' \u00b7 i PDF restano in iCloud e si vedono da ogni browser'
+                      : 'non collegata: i PDF caricati restano dentro questo browser';
+  });
+}
+document.getElementById('collegaCartella').addEventListener('click', function () {
+  DOCS.collega().then(function () { statoCartella(); }).catch(function (err) { if (err && err.name !== 'AbortError') alert(err.message || err); });
+});
+setTimeout(statoCartella, 0);   // DOCS viene definito piu' sotto
 document.getElementById('pdfPrintify').addEventListener('change', function (e) { var fs = e.target.files; if (fs.length) mostraEsitoPrintify(caricaFatturePrintify(fs)); e.target.value = ''; });
 (function () {
   var z = document.getElementById('dropPrintify');
@@ -1112,15 +1129,60 @@ var DOCS = (function () {
       }).then(function () { s.doc = { nome: file.name, kb: Math.round(file.size / 1024) }; });
     },
     apri: function (id) {
-      var w = window.open('', '_blank');
-      req('readonly', function (st) { return st.get(id); }).then(function (d) {
-        if (!d) { if (w) w.close(); alert('Documento non trovato in questo browser: ricarica il file collegato o la copia.'); return; }
+      var w = window.open('', '_blank'), self = this;
+      var sp = (S.spese.filter(function (x) { return x.id === id; })[0] || {});
+      var daiCloud = sp.doc && sp.doc.icloud ? self.dallaCartella(sp.doc.nome) : Promise.resolve(null);
+      daiCloud.then(function (file) {
+        if (file) { var u = URL.createObjectURL(file); if (w) w.location = u; else window.open(u, '_blank'); return null; }
+        return req('readonly', function (st) { return st.get(id); }).then(function (d) {
+        if (!d) { if (w) w.close(); alert(sp.doc && sp.doc.icloud
+          ? 'Il PDF "' + sp.doc.nome + '" sta in iCloud, in PARTITA IVA/FATTURE PRINTIFY. Collega la cartella con il bottone in Spese e si apre da solo.'
+          : 'Documento non trovato in questo browser: ricarica il file collegato o la copia.'); return; }
         return fetch(d.dati).then(function (r) { return r.blob(); }).then(function (b) {
           var u = URL.createObjectURL(b); if (w) w.location = u; else window.open(u, '_blank');
+        });
         });
       });
     },
     togli: function (id) { return req('readwrite', function (st) { return st.delete(id); }); },
+    // Fatture Printify: se la cartella iCloud e' collegata si salva solo il nome (il PDF resta in iCloud,
+    // cosi' si vede da ogni browser); altrimenti si copia dentro il browser come prima.
+    allegaFattura: function (sp, file) {
+      var self = this;
+      return self.cartella().then(function (h) {
+        if (!h) return self.allega(sp, file);
+        sp.doc = { nome: file.name, kb: Math.round(file.size / 1024), icloud: true };
+        return null;
+      });
+    },
+    // --- cartella iCloud delle fatture: si salva solo il nome del file, il PDF resta in iCloud ---
+    cartella: function () { return req('readonly', function (st) { return st.get('__cartellaFatture'); }); },
+    collega: function () {
+      if (typeof window.showDirectoryPicker !== 'function') return Promise.reject(new Error('Questo browser non collega le cartelle: usa Chrome o Edge.'));
+      return window.showDirectoryPicker({ id: 'fatturePrintify', mode: 'read' }).then(function (h) {
+        return req('readwrite', function (st) { return st.put(h, '__cartellaFatture'); }).then(function () { return h; });
+      });
+    },
+    dallaCartella: function (nome) {   // cerca il PDF nella cartella collegata, anche nelle sottocartelle per anno
+      return this.cartella().then(function (h) {
+        if (!h) return null;
+        return h.queryPermission({ mode: 'read' }).then(function (p) {
+          return p === 'granted' ? p : h.requestPermission({ mode: 'read' });
+        }).then(function (p) {
+          if (p !== 'granted') return null;
+          return h.getFileHandle(nome).catch(function () {
+            var cerca = [];
+            return (async function () {
+              for await (var e of h.values()) if (e.kind === 'directory') cerca.push(e);
+              for (var i = 0; i < cerca.length; i++) {
+                try { return await cerca[i].getFileHandle(nome); } catch (_) {}
+              }
+              return null;
+            })();
+          });
+        }).then(function (fh) { return fh ? fh.getFile() : null; });
+      }).catch(function () { return null; });
+    },
     tutti: function () {
       return db().then(function (d) {
         return new Promise(function (res) {
@@ -1322,12 +1384,12 @@ function caricaFatturePrintify(files) {
       if (gia) {   // gia' registrata (es. da Fiscozen): si collega il numero e il PDF
         gia.fattura = f.numero; if (f.esterno) gia.printifyEsterno = f.esterno;
         esito.gia.push(dIt(f.data) + ' ' + eur(f.totale));
-        return gia.doc ? null : DOCS.allega(gia, file);
+        return gia.doc ? null : DOCS.allegaFattura(gia, file);
       }
       var sp = { id: uid(), tipo: 'Fattura', data: f.data, pagamento: f.pagata || f.data, ricezione: f.data, metodo: 'Carta di pagamento',
         fornitore: 'Printify Development SIA.', paese: 'UE', piva: 'si', natura: 'bene', importo: r2(f.totale), valuta: 'EUR', iva: null, ateco: at,
         oggetto: (f.articolo || 'Produzione Printify') + (f.esterno ? ' · ordine Etsy ' + f.esterno : ''), fonte: 'pdf', fattura: f.numero, printifyEsterno: f.esterno };
-      return DOCS.allega(sp, file).then(function () { S.spese.push(sp); esito.ok.push(dIt(f.data) + ' ' + eur(f.totale)); });
+      return DOCS.allegaFattura(sp, file).then(function () { S.spese.push(sp); esito.ok.push(dIt(f.data) + ' ' + eur(f.totale)); });
     }).catch(function (e) { esito.errori.push(file.name + ': ' + (e.message || e)); });
   }, Promise.resolve());
   return giro.then(function () { save(); return esito; });
