@@ -144,6 +144,7 @@
     <p class="lead">Quanto hai incassato, quanto ti resta prima del limite e quanto mettere da parte per le tasse.</p>
     <div id="fileBanner"></div>
     <div id="autoBanner"></div>
+  <input type="file" id="pdfRiga" accept="application/pdf" multiple hidden>
     <div id="setupWarn"></div>
     <div class="grid" id="tiles"></div>
     <h2>Incassi mese per mese</h2>
@@ -869,9 +870,9 @@ document.querySelector('#fSpesa [name=fornitore]').addEventListener('change', fu
   var f = e.target.form, last = S.spese.filter(function (s) { return s.fornitore === e.target.value.trim(); }).pop();
   if (last) ['paese', 'piva', 'natura', 'valuta', 'ateco', 'metodo', 'tipo'].forEach(function (k) { if (last[k] != null) f[k].value = last[k]; });
 });
-function mostraEsitoPrintify(p) {
-  var box = document.getElementById('esitoPrintify'); box.textContent = 'Leggo le fatture…';
-  p.then(function (e) {
+function mostraEsitoPrintify(p, boxId) {
+  var box = document.getElementById(boxId || 'esitoPrintify'); box.textContent = 'Leggo le fatture…';
+  return p.then(function (e) {
     var r = [];
     if (e.ok.length) r.push('✅ Registrate ' + e.ok.length + ': ' + e.ok.join(', '));
     if (e.gia.length) r.push('↔︎ Già presenti, collegato il PDF: ' + e.gia.join(', '));
@@ -880,6 +881,20 @@ function mostraEsitoPrintify(p) {
     box.innerHTML = r.map(esc).join('<br>') || 'Nessun file.';
   });
 }
+document.addEventListener('click', function (e) {
+  var a = e.target.closest && e.target.closest('a[data-pdfup]');
+  if (!a) return;
+  e.preventDefault(); document.getElementById('pdfRiga').click();
+});
+document.getElementById('pdfRiga').addEventListener('change', function (e) {
+  var fs = e.target.files;
+  if (fs.length) {
+    var bn = document.getElementById('autoBanner');
+    if (bn && !document.getElementById('esitoRiga')) bn.insertAdjacentHTML('afterend', '<div class="note" id="esitoRigaBox"><span id="esitoRiga"></span></div>');
+    mostraEsitoPrintify(caricaFatturePrintify(fs), 'esitoRiga').then(function () { AUTO.sync(); });
+  }
+  e.target.value = '';
+});
 document.getElementById('pdfPrintify').addEventListener('change', function (e) { var fs = e.target.files; if (fs.length) mostraEsitoPrintify(caricaFatturePrintify(fs)); e.target.value = ''; });
 (function () {
   var z = document.getElementById('dropPrintify');
@@ -1190,7 +1205,7 @@ var AUTO = (function () {
   function show() {
     var st = document.getElementById('autoState'), bn = document.getElementById('autoBanner');
     if (st) st.textContent = msg || (cfg().key ? 'Collegato.' : 'Non collegato: inserisci indirizzo e chiave.');
-    var man = mancanti.length ? '<details style="margin-top:6px"><summary>Fatture Printify da scaricare e caricare in Spese (' + mancanti.length + ')</summary>' + mancanti.map(function (m) { return esc(dIt(m.data)) + ' · <a href="https://printify.com/app/wallet/invoices" target="_blank" rel="noopener">scarica fattura</a> · <a href="https://www.etsy.com/your/orders/sold?search_query=' + encodeURIComponent(m.ext) + '" target="_blank" rel="noopener">ordine Etsy ' + esc(m.ext) + '</a>' + (m.tit ? ' · ' + esc(m.tit) : ''); }).join('<br>') + '</details>' : '';
+    var man = mancanti.length ? '<details style="margin-top:6px"><summary>Fatture Printify da scaricare e caricare in Spese (' + mancanti.length + ')</summary>' + mancanti.map(function (m) { return esc(dIt(m.data)) + ' · <a href="#" data-pdfup="1">carica il PDF</a> · <a href="https://printify.com/app/wallet/invoices" target="_blank" rel="noopener">apri Printify</a> · ordine Etsy ' + esc(m.ext) + (m.tit ? ' · ' + esc(m.tit) : ''); }).join('<br>') + '</details>' : '';
     var dif = diff.length ? '<details style="margin-top:6px"><summary>Giorni diversi da Etsy (' + diff.length + ')</summary>' + diff.map(esc).join('<br>') + '</details>' : '';
     if (bn) bn.innerHTML = msg && evidenza ? '<div class="note">🔄 ' + esc(msg) + man + dif + '</div>' : (man || dif ? '<div class="note">' + man + dif + '</div>' : '');
     var f = document.getElementById('fAuto'), c = cfg();
