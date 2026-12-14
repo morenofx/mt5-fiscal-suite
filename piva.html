@@ -1221,14 +1221,20 @@ var AUTO = (function () {
       if (!o.in_produzione || /cancel/i.test(o.stato || '') || !o.data || o.data < (c.printify || '9999')) return;
       var ext = String(o.ordine_etsy || ''), scart = S.printifyScartate || [];
       if (S.spese.some(function (x) { return x.printifyEsterno && x.printifyEsterno === ext; }) || scart.indexOf(ext) >= 0) return;
-      mancanti.push({ data: o.data, ext: ext, tit: (o.titoli && o.titoli[0] || '').split(',')[0].slice(0, 50) });
+      mancanti.push({ data: o.data, ext: ext, paese: o.paese || '', tit: (o.titoli && o.titoli[0] || '').split(',')[0].slice(0, 50) });
     });
     return n;
+  }
+  var UE = ['Austria','Belgium','Bulgaria','Croatia','Cyprus','Czechia','Czech Republic','Denmark','Estonia','Finland','France','Germany','Greece','Hungary','Ireland','Italy','Latvia','Lithuania','Luxembourg','Malta','Netherlands','Poland','Portugal','Romania','Slovakia','Slovenia','Spain','Sweden'];
+  function etichettaPaese(p) {
+    if (!p) return '<span style="color:var(--muted)">paese ?</span>';
+    var ue = UE.indexOf(p) >= 0;
+    return '<span style="color:' + (ue ? 'var(--green)' : 'var(--gold)') + '">' + esc(p) + ' \u00b7 ' + (ue ? 'UE' : 'fuori UE') + '</span>';
   }
   function show() {
     var st = document.getElementById('autoState'), bn = document.getElementById('autoBanner');
     if (st) st.textContent = msg || (cfg().key ? 'Collegato.' : 'Non collegato: inserisci indirizzo e chiave.');
-    var man = mancanti.length ? '<details style="margin-top:6px"><summary>Fatture Printify da scaricare e caricare in Spese (' + mancanti.length + ')</summary>' + mancanti.map(function (m) { return esc(dIt(m.data)) + ' · <a href="#" data-pdfup="1">carica il PDF</a> · <a href="https://printify.com/app/wallet/invoices" target="_blank" rel="noopener">apri Printify</a> · <a href="#" data-pdfskip="' + esc(m.ext) + '">non va registrata</a> · ordine Etsy ' + esc(m.ext) + (m.tit ? ' · ' + esc(m.tit) : ''); }).join('<br>') + '</details>' : '';
+    var man = mancanti.length ? '<details style="margin-top:6px"><summary>Fatture Printify da scaricare e caricare in Spese (' + mancanti.length + ')</summary>' + mancanti.map(function (m) { return esc(dIt(m.data)) + ' · <a href="#" data-pdfup="1">carica il PDF</a> · <a href="https://printify.com/app/wallet/invoices" target="_blank" rel="noopener">apri Printify</a> · <a href="#" data-pdfskip="' + esc(m.ext) + '">non va registrata</a> · ' + etichettaPaese(m.paese) + ' · ordine Etsy ' + esc(m.ext) + (m.tit ? ' · ' + esc(m.tit) : ''); }).join('<br>') + '</details>' : '';
     var dif = diff.length ? '<details style="margin-top:6px"><summary>Giorni diversi da Etsy (' + diff.length + ')</summary>' + diff.map(esc).join('<br>') + '</details>' : '';
     if (bn) bn.innerHTML = msg && evidenza ? '<div class="note">🔄 ' + esc(msg) + man + dif + '</div>' : (man || dif ? '<div class="note">' + man + dif + '</div>' : '');
     var f = document.getElementById('fAuto'), c = cfg();
