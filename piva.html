@@ -882,15 +882,30 @@ function mostraEsitoPrintify(p, boxId) {
   });
 }
 document.addEventListener('click', function (e) {
-  var a = e.target.closest && e.target.closest('a[data-pdfup]');
+  var a = e.target.closest && e.target.closest('a[data-pdfup],a[data-pdfskip],a[data-pdfundo]');
   if (!a) return;
-  e.preventDefault(); document.getElementById('pdfRiga').click();
+  e.preventDefault();
+  if (a.dataset.pdfup != null) { document.getElementById('pdfRiga').click(); return; }
+  var ext = a.dataset.pdfskip || a.dataset.pdfundo;
+  S.printifyScartate = S.printifyScartate || [];
+  if (a.dataset.pdfskip != null) {
+    if (S.printifyScartate.indexOf(ext) < 0) S.printifyScartate.push(ext);
+    esitoRigaMsg('⛔ Ordine ' + ext + ': tolto dai promemoria. Senza la tua partita IVA sulla fattura non è un acquisto intra-UE da te: non si registra come spesa e non va nel reverse charge. <a href="#" data-pdfundo="' + esc(ext) + '">annulla</a>');
+  } else {
+    S.printifyScartate = S.printifyScartate.filter(function (x) { return x !== ext; });
+    esitoRigaMsg('↩︎ Ordine ' + ext + ': rimesso nei promemoria.');
+  }
+  save(); AUTO.sync();
 });
+function esitoRigaMsg(html) {
+  var bn = document.getElementById('autoBanner');
+  if (bn && !document.getElementById('esitoRiga')) bn.insertAdjacentHTML('afterend', '<div class="note" id="esitoRigaBox"><span id="esitoRiga"></span></div>');
+  var b = document.getElementById('esitoRiga'); if (b) b.innerHTML = html;
+}
 document.getElementById('pdfRiga').addEventListener('change', function (e) {
   var fs = e.target.files;
   if (fs.length) {
-    var bn = document.getElementById('autoBanner');
-    if (bn && !document.getElementById('esitoRiga')) bn.insertAdjacentHTML('afterend', '<div class="note" id="esitoRigaBox"><span id="esitoRiga"></span></div>');
+    esitoRigaMsg('');
     mostraEsitoPrintify(caricaFatturePrintify(fs), 'esitoRiga').then(function () { AUTO.sync(); });
   }
   e.target.value = '';
@@ -1205,7 +1220,7 @@ var AUTO = (function () {
   function show() {
     var st = document.getElementById('autoState'), bn = document.getElementById('autoBanner');
     if (st) st.textContent = msg || (cfg().key ? 'Collegato.' : 'Non collegato: inserisci indirizzo e chiave.');
-    var man = mancanti.length ? '<details style="margin-top:6px"><summary>Fatture Printify da scaricare e caricare in Spese (' + mancanti.length + ')</summary>' + mancanti.map(function (m) { return esc(dIt(m.data)) + ' · <a href="#" data-pdfup="1">carica il PDF</a> · <a href="https://printify.com/app/wallet/invoices" target="_blank" rel="noopener">apri Printify</a> · ordine Etsy ' + esc(m.ext) + (m.tit ? ' · ' + esc(m.tit) : ''); }).join('<br>') + '</details>' : '';
+    var man = mancanti.length ? '<details style="margin-top:6px"><summary>Fatture Printify da scaricare e caricare in Spese (' + mancanti.length + ')</summary>' + mancanti.map(function (m) { return esc(dIt(m.data)) + ' · <a href="#" data-pdfup="1">carica il PDF</a> · <a href="https://printify.com/app/wallet/invoices" target="_blank" rel="noopener">apri Printify</a> · <a href="#" data-pdfskip="' + esc(m.ext) + '">non va registrata</a> · ordine Etsy ' + esc(m.ext) + (m.tit ? ' · ' + esc(m.tit) : ''); }).join('<br>') + '</details>' : '';
     var dif = diff.length ? '<details style="margin-top:6px"><summary>Giorni diversi da Etsy (' + diff.length + ')</summary>' + diff.map(esc).join('<br>') + '</details>' : '';
     if (bn) bn.innerHTML = msg && evidenza ? '<div class="note">🔄 ' + esc(msg) + man + dif + '</div>' : (man || dif ? '<div class="note">' + man + dif + '</div>' : '');
     var f = document.getElementById('fAuto'), c = cfg();
