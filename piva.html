@@ -1189,7 +1189,15 @@ var AUTO = (function () {
           return;
         }
         if (day < (c.vendite || '9999') || imp <= 0) {
-          if (imp > 0 && day >= (S.regime.inizio || '0')) diff.push(dIt(day) + ': su Etsy ' + eur(imp) + ', nell\'app niente');
+          if (imp > 0 && day >= (S.regime.inizio || '0')) {
+            // se nell'app c'e' lo stesso importo entro tre giorni, e' la stessa vendita scritta con un'altra data
+            var vicina = S.vendite.filter(function (x) {
+              return Math.abs(x.importo - imp) < 0.005 && x.data !== day &&
+                     Math.abs((new Date(x.data) - new Date(day)) / 864e5) <= 3;
+            })[0];
+            diff.push(dIt(day) + ' \u00b7 ordine ' + g.ids.join(', ') + ': su Etsy ' + eur(imp) +
+              (vicina ? ', nell\'app il ' + dIt(vicina.data) + ' c\'e\' lo stesso importo (\u00e8 la stessa vendita, cambia solo il giorno)' : ', nell\'app niente'));
+          }
           return;
         }
         S.vendite.push({ id: uid(), data: day, ateco: at, importo: imp, descr: descr, fonte: 'etsy', ordini: g.ids }); n.v++;
