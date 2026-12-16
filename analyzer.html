@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-16b"></script>
+  <script src="fx.js?v=2026-12-16c"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -2550,7 +2550,7 @@
       const daFare = chiavi.filter(k => !contropartiOk[k.split('|')[0]]);
       const uscite = daFare.filter(k => controparti[k] < -0.005);
       if (chiavi.length) {
-        const righeCp = chiavi.map(k => {
+        const rigaCp = (k) => {
           const [tok, cur] = k.split('|');
           const v = controparti[k];
           const verso = v > 0 ? 'ricevuti da lui' : 'inviati a lui';
@@ -2566,9 +2566,17 @@
           // di trading: non esiste un report MT5 da esportare, ma il saldo che vi
           // resta a fine anno e' comunque denaro detenuto all'estero.
           const sugg = ` — <em>${tipoCp(tok, oc ? [...oc.broker][0] : '')}</em>`;
-          return `<span style="color:var(--gold);font-weight:700;">➜ DA CERCARE</span> ${testa}${sugg} ` +
-                 `<button onclick="segnaControparte('${tok}')" style="background:var(--green-dim);border:1px solid rgba(16,185,129,0.4);color:var(--green);border-radius:4px;font-size:10px;padding:1px 6px;cursor:pointer;">✓ verificata</button>`;
-        });
+          return `<span style="color:var(--gold);font-weight:700;">➜ DA FARE</span> ${testa}${sugg} ` +
+                 `<button onclick="segnaControparte('${tok}')" style="background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.45);color:var(--gold);border-radius:4px;font-size:10px;padding:1px 6px;cursor:pointer;">✍ ho controllato: scrivi la nota</button>`;
+        };
+        // A vista restano solo le righe su cui si deve agire. Quelle gia' chiarite
+        // non spariscono (la nota finisce nei quadri RW) ma stanno chiuse in fondo:
+        // mescolate alle altre facevano perdere di vista le due o tre da fare.
+        const fatte = chiavi.filter(k => contropartiOk[k.split('|')[0]]);
+        const righeCp = daFare.map(rigaCp);
+        if (fatte.length) righeCp.push(
+          `<details><summary style="cursor:pointer;color:var(--green);">✔ Già chiarite (${fatte.length}): niente da fare</summary>` +
+          `<ul style="margin:6px 0 0 14px;">${fatte.map(k => `<li style="margin:3px 0;">${rigaCp(k)}</li>`).join('')}</ul></details>`);
         const esito = uscite.length ? 'error' : (daFare.length ? 'warn' : 'ok');
         // L'elenco di cosa cercare, raggruppato per broker: e' la lista della spesa
         // da portare nell'area clienti, senza doverla ricavare riga per riga.
