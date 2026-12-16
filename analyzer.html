@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-13b"></script>
+  <script src="fx.js?v=2026-12-16"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -2517,14 +2517,31 @@
           if (o.commenti.length < 5 || /\bIB\b/i.test(com)) o.commenti.push(com);
         }
       }));
+      // Un colore fisso per ogni broker: nell'elenco delle controparti il nome
+      // si trova a colpo d'occhio invece di leggere riga per riga. Evitati il
+      // verde e il rosso, che qui vogliono gia' dire "verificata" e "da fare".
+      const coloreBroker = (nome) => {
+        const n = String(nome || '').toLowerCase();
+        if (/ic markets|raw trading|international capital/.test(n)) return '#60a5fa';
+        if (/vantage/.test(n)) return '#c084fc';
+        if (/axi/.test(n)) return '#22d3ee';
+        if (/fp (markets|trading)|fpmarkets/.test(n)) return '#fbbf24';
+        if (/fxpro/.test(n)) return '#fb923c';
+        if (/pepperstone/.test(n)) return '#a3e635';
+        return '#94a3b8';
+      };
       // Che cosa sembra la controparte, dal riferimento e dai commenti.
-      const tipoCp = (tok) => {
+      // Il suggerimento dice sempre DOVE andare a cercare: il numero del conto e
+      // il nome del broker nella cui area clienti si trova. Prima diceva solo
+      // "stesso broker" e toccava risalire alla riga per capire quale fosse.
+      const tipoCp = (tok, broker) => {
         const o = origineCp[tok]; const coms = o ? o.commenti.join(' ') : '';
-        if (/\bIB\b/i.test(coms)) return 'conto IB (provvigioni da segnalazione): nessun report di trading, verificalo con una nota';
+        const dove = broker ? ` nell'area clienti ${broker}` : ' nell\'area clienti del broker';
+        if (/\bIB\b/i.test(coms)) return `conto IB${dove} (provvigioni da segnalazione): non ha un report di trading, chiudilo con una nota`;
         if (/cw$/i.test(tok) || /wallet/i.test(tok) || /^[A-Z]{3}\d{5,}$/.test(tok))
-          return 'wallet del broker: nessun report MT5, il saldo a fine anno va preso dall\'area clienti';
-        if (/live_/i.test(tok)) return 'conto su un altro server (spesso MT4): report a parte';
-        return 'conto di trading dello stesso broker: se e\' tuo, esporta il suo report';
+          return `wallet del broker: nessun report MT5, il saldo a fine anno si legge${dove}`;
+        if (/live_/i.test(tok)) return `conto su un altro server, spesso MT4: cercalo${dove}, il suo report e' a parte`;
+        return `cercalo${dove}: se e' tuo, esporta il suo report con Tutta la storia`;
       };
       const chiavi = Object.keys(controparti).sort((x, z) => Math.abs(controparti[z]) - Math.abs(controparti[x]));
       const daFare = chiavi.filter(k => !contropartiOk[k.split('|')[0]]);
@@ -2535,8 +2552,8 @@
           const v = controparti[k];
           const verso = v > 0 ? 'ricevuti da lui' : 'inviati a lui';
           const oc = origineCp[tok];
-          const dove = oc ? ` — <strong>${[...oc.broker].join(' / ')}</strong>, dal tuo conto ${[...oc.conti].join(', ')}` : '';
-          const testa = `${tok}: ${verso} ${Math.abs(v).toFixed(2)} ${cur}${dove}`;
+          const dove = oc ? ` — ${[...oc.broker].map(b => `<strong style="color:${coloreBroker(b)};">${b}</strong>`).join(' / ')}, dal tuo conto ${[...oc.conti].join(', ')}` : '';
+          const testa = `<strong>${tok}</strong>: ${verso} ${Math.abs(v).toFixed(2)} ${cur}${dove}`;
           const ok = contropartiOk[tok];
           if (ok) {
             return `<span style="color:var(--green);">✔</span> ${testa} — <em>verificato il ${ok.data}: ${ok.nota}</em> ` +
@@ -2545,7 +2562,7 @@
           // Un wallet del broker (suffisso CW, o la parola wallet) non e' un conto
           // di trading: non esiste un report MT5 da esportare, ma il saldo che vi
           // resta a fine anno e' comunque denaro detenuto all'estero.
-          const sugg = ` — <em>${tipoCp(tok)}</em>`;
+          const sugg = ` — <em>${tipoCp(tok, oc ? [...oc.broker][0] : '')}</em>`;
           return `${testa}${sugg} ` +
                  `<button onclick="segnaControparte('${tok}')" style="background:var(--green-dim);border:1px solid rgba(16,185,129,0.4);color:var(--green);border-radius:4px;font-size:10px;padding:1px 6px;cursor:pointer;">✓ verificata</button>`;
         });
