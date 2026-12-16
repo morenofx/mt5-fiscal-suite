@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-16"></script>
+  <script src="fx.js?v=2026-12-16b"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -2544,6 +2544,9 @@
         return `cercalo${dove}: se e' tuo, esporta il suo report con Tutta la storia`;
       };
       const chiavi = Object.keys(controparti).sort((x, z) => Math.abs(controparti[z]) - Math.abs(controparti[x]));
+      // Prima quelle ancora da chiarire: sono l'unica cosa su cui si deve agire,
+      // e in mezzo a dieci righe gia' verificate non si trovavano piu'.
+      chiavi.sort((x, z) => (contropartiOk[x.split('|')[0]] ? 1 : 0) - (contropartiOk[z.split('|')[0]] ? 1 : 0));
       const daFare = chiavi.filter(k => !contropartiOk[k.split('|')[0]]);
       const uscite = daFare.filter(k => controparti[k] < -0.005);
       if (chiavi.length) {
@@ -2563,16 +2566,33 @@
           // di trading: non esiste un report MT5 da esportare, ma il saldo che vi
           // resta a fine anno e' comunque denaro detenuto all'estero.
           const sugg = ` — <em>${tipoCp(tok, oc ? [...oc.broker][0] : '')}</em>`;
-          return `${testa}${sugg} ` +
+          return `<span style="color:var(--gold);font-weight:700;">➜ DA CERCARE</span> ${testa}${sugg} ` +
                  `<button onclick="segnaControparte('${tok}')" style="background:var(--green-dim);border:1px solid rgba(16,185,129,0.4);color:var(--green);border-radius:4px;font-size:10px;padding:1px 6px;cursor:pointer;">✓ verificata</button>`;
         });
         const esito = uscite.length ? 'error' : (daFare.length ? 'warn' : 'ok');
+        // L'elenco di cosa cercare, raggruppato per broker: e' la lista della spesa
+        // da portare nell'area clienti, senza doverla ricavare riga per riga.
+        const perBroker = {};
+        daFare.forEach(k => {
+          const tok = k.split('|')[0];
+          const oc = origineCp[tok];
+          const br = oc ? [...oc.broker][0] : 'broker non riconosciuto';
+          (perBroker[br] = perBroker[br] || []).push(tok);
+        });
+        const listaSpesa = daFare.length
+          ? `<div style="margin-top:8px;padding:8px 10px;border-left:3px solid var(--gold);background:rgba(245,158,11,0.08);color:var(--text);">
+               <strong>Da cercare adesso (${daFare.length}):</strong> ` +
+             Object.keys(perBroker).map(br =>
+               `${perBroker[br].map(t => `<strong style="color:${coloreBroker(br)};">${t}</strong>`).join(', ')} nell'area clienti <strong style="color:${coloreBroker(br)};">${br}</strong>`
+             ).join(' · ') +
+             `. Per ognuno: se è tuo esporta il report con <em>Tutta la storia</em> e mettilo nella cartella; se non è tuo o è chiuso, premi "verificata" e scrivi cosa hai accertato.</div>`
+          : '';
         const testo = daFare.length === 0
           ? 'Tutte le controparti dei giroconti sono state verificate a mano: la nota di ciascuna è riportata qui sotto e nei quadri RW che generi.'
           : (uscite.length
             ? 'Hai trasferito denaro verso conti di cui non hai caricato il report: quel denaro è uscito dal perimetro monitorato. Se quei conti sono tuoi (wallet del broker, conto IB, altri conti di trading), la loro giacenza manca dal quadro RW e va aggiunta esportando anche i loro report. Attenzione anche alla natura del denaro che ARRIVA da queste controparti: se la fonte è un conto IB o affiliazione, si tratta di provvigioni già maturate altrove, che non compaiono in questi report e vanno dichiarate per conto loro, non come plusvalenza da trading. Quando ne hai chiarita una, premi "verificata" e scrivi cosa hai accertato: resta salvato e non te lo richiedo più.'
             : 'Questi conti hanno versato denaro sui tuoi, ma non hai caricato il loro report. Se sono tuoi, anche la loro giacenza va nel quadro RW. Quando ne hai chiarita una, premi "verificata" e scrivi cosa hai accertato: resta salvato e finisce nei quadri RW.');
-        add('Conti collegati di cui manca il report', esito, testo, righeCp);
+        add('Conti collegati di cui manca il report', esito, testo + listaSpesa, righeCp);
       }
 
       // --- 9. Promozioni e rimborsi del broker ---
