@@ -682,13 +682,18 @@
         localStorage.setItem('mt5fa_controparti', JSON.stringify(contropartiOk));
         localStorage.setItem('mt5fa_yearmode', JSON.stringify(yearMode));
         localStorage.setItem('mt5fa_yearfixed', JSON.stringify(yearFixed));
+        // I portafogli del broker (es. FxPro Wallet) si salvano come gli altri dati:
+        // senza, bastava ricaricare la pagina per perdere l'estratto appena letto.
+        localStorage.setItem('mt5fa_portafogli', JSON.stringify(portafogli));
       } catch (e) { console.warn('Save error:', e); }
     }
     
     function loadFromStorage() {
       try {
+        const pfs = localStorage.getItem('mt5fa_portafogli');
+        if (pfs) portafogli = JSON.parse(pfs) || [];
         const s = localStorage.getItem('mt5fa_accounts');
-        if (!s) return false;
+        if (!s) return portafogli.length > 0;
         accounts = JSON.parse(s).map(a => ({
           ...a,
           trades: a.trades.map(t => ({ ...t, date: new Date(t.date) })),
@@ -709,12 +714,13 @@
         if (m) yearMode = JSON.parse(m);
         const f = localStorage.getItem('mt5fa_yearfixed');
         if (f) yearFixed = JSON.parse(f);
-        return accounts.length > 0;
+        return accounts.length > 0 || portafogli.length > 0;
       } catch (e) { return false; }
     }
     
     function clearStorage() {
       localStorage.removeItem('mt5fa_accounts');
+      localStorage.removeItem('mt5fa_portafogli');
       // Le note sulle controparti verificate NON si cancellano insieme ai dati:
       // sono conoscenza dell'utente, non report. A fine anno si svuota per
       // ricaricare gli export aggiornati, e ritrovarsi da rifare quelle
@@ -751,7 +757,7 @@
       
       // Restore from localStorage
       if (loadFromStorage()) {
-        dz.innerHTML = '<div class="icon">📁</div><p>Trascina altri file o clicca</p><p class="hint">✅ ' + accounts.length + ' account ripristinati</p>';
+        dz.innerHTML = '<div class="icon">📁</div><p>Trascina altri file o clicca</p><p class="hint">✅ ' + [accounts.length ? accounts.length + ' conti' : '', portafogli.length ? portafogli.length + ' portafogli' : ''].filter(Boolean).join(' e ') + ' ripristinati</p>';
         document.getElementById('currencySection').style.display = 'block';
         consolidateData(); renderResults();
         // I cambi BCE sono in cache locale; se manca qualche anno viene scaricato ora.
@@ -804,7 +810,7 @@
       const dz = document.getElementById('dropZone');
       
       if (files.length === 0) {
-        dz.innerHTML = '<div class="icon">⚠️</div><p>Nessun file .xlsx trovato</p><p class="hint">' + (allFiles.length > 0 ? `${allFiles.length} file scansionati ma nessun Excel valido` : 'Trascina file o cartelle MT5') + '</p>';
+        dz.innerHTML = '<div class="icon">⚠️</div><p>Nessun report MT5 (.xlsx/.html) o estratto portafoglio (.csv) trovato</p><p class="hint">' + (allFiles.length > 0 ? `${allFiles.length} file scansionati ma nessuno valido` : 'Trascina file o cartelle MT5') + '</p>';
         return;
       }
       
