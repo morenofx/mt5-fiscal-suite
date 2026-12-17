@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-17d"></script>
+  <script src="fx.js?v=2026-12-17e"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -303,6 +303,7 @@
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
         <button type="button" class="btn btn-primary" id="btnCollega" onclick="collegaCartella()" style="flex:1;min-width:180px;">🔗 Collega una cartella</button>
         <button type="button" class="btn btn-secondary" id="btnRileggi" onclick="rileggiCartella()" style="flex:1;min-width:180px;display:none;">🔄 Rileggi ora</button>
+        <button type="button" class="btn btn-secondary" id="btnSalvaCartella" onclick="attivaSalvataggio()" style="flex:1;min-width:180px;display:none;">💾 Salva i dati nella cartella</button>
         <button type="button" class="btn btn-secondary" id="btnScollega" onclick="scollegaCartella()" style="display:none;">✖ Scollega</button>
       </div>
     </div>
@@ -685,7 +686,11 @@
         // I portafogli del broker (es. FxPro Wallet) si salvano come gli altri dati:
         // senza, bastava ricaricare la pagina per perdere l'estratto appena letto.
         localStorage.setItem('mt5fa_portafogli', JSON.stringify(portafogli));
+        // Ora dell'ultima modifica: serve a capire, fra browser e file nella
+        // cartella, quale delle due copie e' la piu' recente.
+        localStorage.setItem('mt5fa_salvato', new Date().toISOString());
       } catch (e) { console.warn('Save error:', e); }
+      programmaScrittura();
     }
     
     function loadFromStorage() {
@@ -954,6 +959,109 @@
 
     const cartellaDisponibile = typeof window.showDirectoryPicker === 'function';
 
+    // ---- Il lavoro fatto a mano vive nella cartella, non nel browser ----
+    // Note sulle controparti, intestatario e scelte sui cambi non si ricavano
+    // da nessun report: erano solo nel localStorage, quindi sparivano cambiando
+    // browser o computer. Ora stanno in un file dentro la cartella collegata,
+    // che e' gia' su iCloud: collegata la cartella altrove, tornano da soli.
+    // I conti NON si salvano qui: si rifanno dai report a ogni rilettura.
+    const FS_DATI = '_dati_analyzer.json';
+    let timerScrittura = null, ultimoScritto = '', scrittoAlle = '';
+
+    function datiDaSalvare() {
+      return {
+        formato: 'MT5FA_DATI_1',
+        salvato: localStorage.getItem('mt5fa_salvato') || new Date().toISOString(),
+        contribuente: {
+          nome: (document.getElementById('con_nome') || {}).value || '',
+          cf: (document.getElementById('con_cf') || {}).value || ''
+        },
+        controparti: contropartiOk,
+        yearMode: yearMode,
+        yearFixed: yearFixed
+      };
+    }
+
+    // Leggere basta il permesso di lettura, che la cartella ha gia': cosi' su un
+    // browser nuovo i dati arrivano subito, senza chiedere niente in piu'.
+    async function leggiDatiCartella(dir) {
+      try {
+        const h = await dir.getFileHandle(FS_DATI);
+        return JSON.parse(await (await h.getFile()).text());
+      } catch (e) { return null; }      // il file non c'e' ancora: normale
+    }
+
+    // Scrivere invece richiede un permesso in piu'. Non si puo' chiedere da solo
+    // all'avvio (il browser lo concede solo su un clic), quindi qui si chiede
+    // soltanto quando "chiedi" e' vero, cioe' partendo da un bottone.
+    async function permessoScrittura(dir, chiedi) {
+      if (!dir || !dir.queryPermission) return false;
+      try {
+        let p = await dir.queryPermission({ mode: 'readwrite' });
+        if (p === 'granted') return true;
+        if (!chiedi) return false;
+        p = await dir.requestPermission({ mode: 'readwrite' });
+        return p === 'granted';
+      } catch (e) { return false; }
+    }
+
+    async function scriviDatiCartella(chiedi = false) {
+      if (!cartellaDisponibile) return false;
+      const dir = await fsLeggi();
+      if (!dir) return false;
+      if (!await permessoScrittura(dir, chiedi)) return false;
+      const txt = JSON.stringify(datiDaSalvare(), null, 1);
+      if (txt === ultimoScritto) return true;
+      try {
+        const h = await dir.getFileHandle(FS_DATI, { create: true });
+        const w = await h.createWritable();
+        await w.write(txt);
+        await w.close();
+      } catch (e) { return false; }
+      ultimoScritto = txt;
+      scrittoAlle = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+      renderCartella();
+      return true;
+    }
+
+    // Salvataggio non immediato: una nota scritta a mano fa scattare piu'
+    // salvataggi di fila, e non ha senso riscrivere il file a ogni tasto.
+    function programmaScrittura() {
+      if (!cartellaDisponibile) return;
+      clearTimeout(timerScrittura);
+      timerScrittura = setTimeout(() => { scriviDatiCartella(false); }, 1500);
+    }
+
+    async function attivaSalvataggio() {
+      const ok = await scriviDatiCartella(true);
+      showStatus(ok
+        ? '\uD83D\uDCBE Salvataggio nella cartella attivo: il file ' + FS_DATI + ' tiene note, intestatario e scelte sui cambi.'
+        : '\u26A0\uFE0F Senza permesso di scrittura i dati restano solo in questo browser.', !ok);
+      renderCartella();
+    }
+
+    // Vince la copia piu' recente: il file se e' stato scritto dopo l'ultima
+    // modifica fatta qui, altrimenti si tiene quella del browser e il file
+    // viene riscritto. Senza un confronto, aprire l'app su un secondo computer
+    // avrebbe sovrascritto il lavoro buono con quello vecchio.
+    async function caricaDatiDallaCartella(dir) {
+      const d = await leggiDatiCartella(dir);
+      if (!d || d.formato !== 'MT5FA_DATI_1') return false;
+      const locale = localStorage.getItem('mt5fa_salvato') || '';
+      if (locale && d.salvato && locale >= d.salvato) return false;
+      if (d.contribuente) {
+        const n = document.getElementById('con_nome'), c = document.getElementById('con_cf');
+        if (n) n.value = d.contribuente.nome || '';
+        if (c) c.value = d.contribuente.cf || '';
+      }
+      if (d.controparti) contropartiOk = d.controparti;
+      if (d.yearMode) yearMode = d.yearMode;
+      if (d.yearFixed) yearFixed = d.yearFixed;
+      if (d.salvato) localStorage.setItem('mt5fa_salvato', d.salvato);
+      ultimoScritto = JSON.stringify(datiDaSalvare(), null, 1);
+      return true;
+    }
+
     // Scende anche nelle sottocartelle: la cartella dei report e' divisa per broker.
     async function fileDallaCartella(dir, dentro = '') {
       const out = [];
@@ -975,7 +1083,9 @@
     async function collegaCartella() {
       if (!cartellaDisponibile) return;
       try {
-        const dir = await window.showDirectoryPicker({ id: 'mt5-report', mode: 'read' });
+        // readwrite: con un solo permesso la cartella serve sia a leggere i report
+        // sia a tenerci il file dei dati scritti a mano.
+        const dir = await window.showDirectoryPicker({ id: 'mt5-report', mode: 'readwrite' });
         await fsSalva(dir);
         await renderCartella();
         await rileggiCartella();
@@ -1018,8 +1128,12 @@
         await renderCartella();
         return false;
       }
+      // Prima il file dei dati: handleFiles salva, e salverebbe sopra le note
+      // ancora da leggere.
+      const ripresi = await caricaDatiDallaCartella(dir);
       accounts = []; portafogli = []; yearlyData = {}; nomeFile = {}; societaViste = {};
       await handleFiles(files);
+      if (ripresi && !silenzioso) showStatus('\uD83D\uDCBE Note e impostazioni riprese dal file nella cartella.');
       await renderCartella(files.length);
       return true;
     }
@@ -1048,13 +1162,22 @@
       }
       bCollega.style.display = ''; bCollega.textContent = '📁 Cambia cartella';
       bRileggi.style.display = ''; bScollega.style.display = '';
+      const scrive = await permessoScrittura(dir, false);
+      const bSalva = document.getElementById('btnSalvaCartella');
+      if (bSalva) bSalva.style.display = scrive ? 'none' : '';
       const perm = await dir.queryPermission({ mode: 'read' });
       const riga = quanti != null
         ? `<span style="color:var(--green);">✅ ${quanti} report letti dalla cartella</span>`
         : (perm === 'granted'
             ? '<span style="color:var(--text-dim);">pronta: i report vengono riletti all\'apertura</span>'
             : '<span style="color:var(--gold);">⚠️ serve il tuo permesso: premi "Rileggi ora"</span>');
-      stato.innerHTML = `<div style="font-size:13px;"><strong style="color:var(--text);">📁 ${dir.name}</strong> — ${riga}</div>`;
+      // Seconda riga: dove finiscono le note scritte a mano. E' l'unica cosa
+      // che il browser non puo' ricostruire da solo dai report.
+      const rigaDati = scrive
+        ? `<span style="color:var(--green);">💾 note e impostazioni salvate in <strong>${FS_DATI}</strong> dentro la cartella${scrittoAlle ? ', ultimo salvataggio alle ' + scrittoAlle : ''}</span>`
+        : `<span style="color:var(--gold);">⚠️ note e impostazioni solo in questo browser: premi <strong>Salva i dati nella cartella</strong> per ritrovarle anche altrove</span>`;
+      stato.innerHTML = `<div style="font-size:13px;"><strong style="color:var(--text);">📁 ${dir.name}</strong> — ${riga}</div>` +
+                        `<div style="font-size:12px;margin-top:4px;">${rigaDati}</div>`;
     }
 
     // All'apertura: se il permesso c'e' ancora, i report si ricaricano da soli.
