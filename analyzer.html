@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-17f"></script>
+  <script src="fx.js?v=2026-12-17g"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -966,7 +966,7 @@
     // che e' gia' su iCloud: collegata la cartella altrove, tornano da soli.
     // I conti NON si salvano qui: si rifanno dai report a ogni rilettura.
     const FS_DATI = '_dati_analyzer.json';
-    let timerScrittura = null, ultimoScritto = '', scrittoAlle = '';
+    let timerScrittura = null, scrittoAlle = '';
 
     function datiDaSalvare() {
       return {
@@ -1010,15 +1010,20 @@
       const dir = await fsLeggi();
       if (!dir) return false;
       if (!await permessoScrittura(dir, chiedi)) return false;
+      // Prima di scrivere si rilegge quello che c'e' gia' dentro e lo si unisce:
+      // il salvataggio parte da solo appena colleghi la cartella, e da un browser
+      // ancora vuoto avrebbe scritto un file senza note sopra quelle buone.
+      await caricaDatiDallaCartella(dir);
+      // Nessuna furbizia del tipo "l'ho gia' scritto, salto": il file puo'
+      // essere cambiato da un altro computer, e saltando la scrittura l'app
+      // restava convinta di averlo aggiornato mentre sul disco era vecchio.
       const txt = JSON.stringify(datiDaSalvare(), null, 1);
-      if (txt === ultimoScritto) return true;
       try {
         const h = await dir.getFileHandle(FS_DATI, { create: true });
         const w = await h.createWritable();
         await w.write(txt);
         await w.close();
       } catch (e) { return false; }
-      ultimoScritto = txt;
       scrittoAlle = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
       renderCartella();
       return true;
@@ -1048,22 +1053,33 @@
       const d = await leggiDatiCartella(dir);
       if (!d || d.formato !== 'MT5FA_DATI_1') return false;
       const locale = localStorage.getItem('mt5fa_salvato') || '';
-      // ...ma un browser che non ha nemmeno una nota non ha niente da difendere:
-      // li' il file entra comunque, anche se la sua data e' piu' vecchia. Senza
-      // questo, bastava aver caricato i report su un indirizzo nuovo (che marca
-      // l'ora) perche' le note scritte altrove non arrivassero piu'.
-      const hoNote = Object.keys(contropartiOk || {}).length > 0;
-      if (hoNote && locale && d.salvato && locale >= d.salvato) return false;
-      if (d.contribuente) {
-        const n = document.getElementById('con_nome'), c = document.getElementById('con_cf');
-        if (n) n.value = d.contribuente.nome || '';
-        if (c) c.value = d.contribuente.cf || '';
+      const piuRecente = !locale || !d.salvato || d.salvato > locale;
+
+      // Le note NON si sostituiscono mai in blocco: si uniscono, conto per
+      // conto, tenendo la piu' recente. Sostituendole, bastava premere "salva"
+      // da un browser ancora vuoto per scrivere un file senza note e cancellare
+      // con quello il lavoro fatto sull'altro indirizzo. Unendo non si perde
+      // niente da nessuna delle due parti.
+      let prese = 0;
+      Object.keys(d.controparti || {}).forEach(k => {
+        const mia = contropartiOk[k], sua = d.controparti[k];
+        if (!sua || !sua.nota) return;
+        if (!mia || (sua.data || '') >= (mia.data || '')) { contropartiOk[k] = sua; prese++; }
+      });
+
+      // Il resto (intestatario, cambi scelti a mano) e' un valore solo, non un
+      // elenco: li' si tiene la copia piu' recente, e mai una vuota.
+      if (piuRecente) {
+        if (d.contribuente) {
+          const n = document.getElementById('con_nome'), c = document.getElementById('con_cf');
+          if (n && d.contribuente.nome) n.value = d.contribuente.nome;
+          if (c && d.contribuente.cf) c.value = d.contribuente.cf;
+        }
+        if (d.yearMode && Object.keys(d.yearMode).length) yearMode = d.yearMode;
+        if (d.yearFixed && Object.keys(d.yearFixed).length) yearFixed = d.yearFixed;
       }
-      if (d.controparti) contropartiOk = d.controparti;
-      if (d.yearMode) yearMode = d.yearMode;
-      if (d.yearFixed) yearFixed = d.yearFixed;
-      if (d.salvato) localStorage.setItem('mt5fa_salvato', d.salvato);
-      ultimoScritto = JSON.stringify(datiDaSalvare(), null, 1);
+      if (!prese && !piuRecente) return false;
+      if (d.salvato && piuRecente) localStorage.setItem('mt5fa_salvato', d.salvato);
       return true;
     }
 
