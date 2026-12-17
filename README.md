@@ -69,7 +69,7 @@ due dello stesso conto conterebbe due volte le stesse operazioni. L'analyzer non
 Due export con le **stesse operazioni** ma intestati a **società diverse** non sono lo stesso
 report: la società decide il paese, e quindi l'aliquota IVAFE, il raddoppio delle sanzioni RW e i
 termini di accertamento. L'app tiene il più recente e lo segnala come errore da chiarire col broker.
-È successo davvero: il conto `20804437` risulta `Vantage International Group Limited` (Cayman) in un
+È successo davvero: il conto `208xxxxx` risulta `Vantage International Group Limited` (Cayman) in un
 export di aprile e `Vantage Markets (Pty) Ltd` in uno di agosto, a parità di trade e di saldi.
 
 Ogni conto mostra la data in cui il suo report è stato generato (riga `Date:` dell'export), sia a

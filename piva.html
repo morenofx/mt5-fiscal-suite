@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
-<script src="fx.js?v=2026-12-16c"></script>
-<script src="regole.js?v=2026-12-11"></script>
+<script src="fx.js?v=2026-12-17"></script>
+<script src="regole.js?v=2026-12-17"></script>
 <style>
   :root {
     --bg: #0b0e14; --surface: #131720; --surface2: #1a1f2e;
@@ -375,6 +375,8 @@ var R = window.REGOLE || { anni: {}, fisse: {} };
 var RF = R.fisse || {};
 var IVA_RC = (RF.ivaReverseCharge || 22) / 100;
 var ACC_MIN = RF.accontoMinimo || 51.65;
+var ACC_UNICA = RF.accontoUnicaRata || 257.52;     // sotto questa cifra l'acconto si versa tutto a novembre
+var LIM_SUBITO = RF.limiteUscitaImmediata || 100000; // sopra: fuori dal forfettario dallo stesso anno
 // Valori INPS predefiniti per anno (solo gli anni confermati in regole.js). Modificabili in Impostazioni.
 var INPS_DEFAULT = {};
 Object.keys(R.anni || {}).forEach(function (y) { var a = R.anni[y]; if (a.confermato && a.inps) INPS_DEFAULT[y] = a.inps; });
@@ -491,7 +493,10 @@ function calcolo(y) {
   var lordo = r2(righe.reduce(function (t, r) { return t + r.reddito; }, 0));
   var versati = S.versati[y] || 0;
   var netto = Math.max(0, r2(lordo - versati));
+  // Il 5% dura 5 anni dall'apertura: se la data di fine non e' stata scritta
+  // la calcola l'app, invece di tenere il 5% per sempre.
   var fine5 = parseInt(S.regime.fine5, 10);
+  if (!fine5 && S.regime.inizio) fine5 = +S.regime.inizio.slice(0, 4) + (RF.anniStartUp || 5) - 1;
   var aliq = (S.regime.aliquota == 5 && (!fine5 || y <= fine5)) ? 5 : 15;
   var imposta = r2(netto * aliq / 100);
   // INPS di competenza dell'anno
@@ -543,13 +548,18 @@ function scadenze(y) {
   if ((!inizioY || y > inizioY) && !(chiusY && y > chiusY + 1)) {
     var cPrev2 = calcolo(y - 2);
     var accPrev = (inizioY && y - 1 <= inizioY) || cPrev2.imposta <= ACC_MIN ? 0 : cPrev2.imposta;   // acconti gia' versati per l'anno prima
-    var acc = cPrev.imposta > ACC_MIN && !(chiusY && y > chiusY) ? r2(cPrev.imposta / 2) : 0;
+    // L'acconto si divide in due rate solo se supera 257,52 €; sotto quella cifra
+    // si versa tutto in una volta a novembre (regola IRPEF, vale anche qui).
+    var accTot = cPrev.imposta > ACC_MIN && !(chiusY && y > chiusY) ? cPrev.imposta : 0;
+    var unica = accTot > 0 && accTot < ACC_UNICA;
+    var acc = unica ? 0 : r2(accTot / 2);
     add(y + '-06-30', 'Saldo imposta sostitutiva ' + (y - 1), 'Imposta ' + (y - 1) + ' meno acconti già versati, F24', r2(Math.max(0, cPrev.imposta - accPrev)));
     if (acc) add(y + '-06-30', '1° acconto imposta sostitutiva ' + y, '50% dell\'imposta ' + (y - 1) + ', F24', acc);
     if (cPrev.inps.eccedente) add(y + '-06-30', 'INPS oltre il minimale: saldo ' + (y - 1) + ' e 1° acconto ' + y, 'F24', null);
     if (!(chiusY && y > chiusY)) add(y + '-06-30', 'Diritto camerale ' + y, 'Camera di commercio, F24', null);
     add(y + '-10-31', 'Dichiarazione Redditi PF (anno ' + (y - 1) + ')', 'Quadro LM + RT/RW, invio telematico', null);
     if (acc) add(y + '-11-30', '2° acconto imposta sostitutiva ' + y, '50% dell\'imposta ' + (y - 1) + ', F24', acc);
+    if (unica) add(y + '-11-30', '2° acconto imposta sostitutiva ' + y, 'Acconto sotto ' + eur(ACC_UNICA) + ': si versa tutto in una rata a novembre, F24', r2(accTot));
   }
   // IVA reverse charge: si versa per trimestre, entro il 16 del secondo mese dopo la fine
   // del trimestre (T1 16 maggio, T2 16 agosto, T3 16 novembre, T4 16 febbraio), come Fiscozen.
@@ -592,6 +602,11 @@ function render() {
   if (!window.REGOLE) warn.push('Regole di legge non caricate (regole.js): uso i valori di riserva del 2026.');
   else if (!ra || !ra.confermato) warn.push('⚠️ Regole ' + y + ' non ancora confermate: ' + (ra && ra.nota ? ra.nota : 'uso i valori dell\'ultimo anno noto.') + ' Il controllo mensile sul Mac Mini ti avvisa su Telegram quando escono.');
   else if (inpsAnno(y).stimato) warn.push('Valori INPS ' + y + ' non ancora inseriti: uso quelli dell\'ultimo anno noto.');
+  document.getElementById('setupWarn').innerHTML = warn.map(function (w) { return '<div class="note">' + esc(w) + '</div>'; }).join('');
+  // Superare il limite ha due effetti diversi: oltre 85.000 si esce dall'anno dopo,
+  // oltre 100.000 si esce subito, con IVA dovuta dall'operazione che sfora.
+  if (c.ricavi > LIM_SUBITO) warn.push('⛔ Incassi ' + y + ' oltre ' + eur(LIM_SUBITO, 0) + ': il forfettario finisce SUBITO, dentro questo stesso anno, con IVA dovuta dall\'operazione che ha superato il limite. Parlane col commercialista adesso.');
+  else if (c.ricavi > c.limite) warn.push('⚠️ Incassi ' + y + ' oltre il limite di ' + eur(c.limite, 0) + ': dal ' + (y + 1) + ' si esce dal forfettario (sotto ' + eur(LIM_SUBITO, 0) + ' il ' + y + ' resta forfettario).');
   document.getElementById('setupWarn').innerHTML = warn.map(function (w) { return '<div class="note">' + esc(w) + '</div>'; }).join('');
   var pct = c.limite ? Math.min(100, c.ricavi / c.limite * 100) : 0;
   document.getElementById('chartMesi').innerHTML = graficoMesi(y);

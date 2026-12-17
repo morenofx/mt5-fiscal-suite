@@ -22,7 +22,7 @@ window.REGOLE = /*REGOLE*/{
       "confermato": false,
       "limiteRicavi": 85000,
       "sogliaDipendente": 30000,
-      "nota": "I valori INPS 2027 escono con la circolare di gennaio-febbraio 2027: fino ad allora si usano quelli 2026."
+      "nota": "I valori INPS 2027 escono con la circolare di gennaio-febbraio 2027: fino ad allora si usano quelli 2026. Il disegno di legge di bilancio 2027 (art. 9 c. 3, in Parlamento a dicembre 2026) porterebbe la soglia del lavoro dipendente a 35.000 € per il solo 2027 e il limite dei ricavi a 100.000 €: finche' non e' in Gazzetta si usano 30.000 e 85.000."
     }
   },
   "fisse": {
@@ -31,6 +31,8 @@ window.REGOLE = /*REGOLE*/{
     "anniStartUp": 5,
     "ivaReverseCharge": 22,
     "accontoMinimo": 51.65,
+    "accontoUnicaRata": 257.52,
+    "limiteUscitaImmediata": 100000,
     "riduzioneInps": 35,
     "coefficienti": { "58.29.00": 67, "47.71.10": 40 },
     "scadenzeIvaTrimestre": { "1": "05-16", "2": "08-16", "3": "11-16", "4": "02-16 anno dopo" },
