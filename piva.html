@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
-<script src="fx.js?v=2026-12-17"></script>
+<script src="fx.js?v=2026-12-17b"></script>
 <script src="regole.js?v=2026-12-17"></script>
 <style>
   :root {
@@ -570,6 +570,25 @@ function scadenze(y) {
     var t = Math.ceil(parseInt(ricezione(s).slice(5, 7), 10) / 3);
     perT[t] = (perT[t] || 0) + iv;
   });
+  // L'autofattura (TD17/TD18/TD19) resta MENSILE anche dopo il D.Lgs. 81/2025, che ha
+  // spostato a trimestre solo il versamento: va trasmessa allo SdI entro il 15 del mese
+  // dopo quello della fattura estera. Oggi la fa Fiscozen; se un domani la fa lui, il
+  // promemoria c'e' gia'.
+  var perM = {};
+  S.spese.forEach(function (sp) {
+    var r = ricezione(sp);
+    if (r.slice(0, 4) != y || rcOf(sp) !== 'rc') return;
+    var iv = ivaOf(sp); if (iv == null) return;
+    var k = r.slice(0, 7);
+    perM[k] = perM[k] || { n: 0, iva: 0 };
+    perM[k].n++; perM[k].iva += iv;
+  });
+  Object.keys(perM).forEach(function (k) {
+    var mm = parseInt(k.slice(5, 7), 10), yy = +k.slice(0, 4);
+    var dopo = mm === 12 ? (yy + 1) + '-01-15' : yy + '-' + ('0' + (mm + 1)).slice(-2) + '-15';
+    add(dopo, 'Autofattura allo SdI per le fatture di ' + MESI[mm - 1] + ' ' + yy,
+        perM[k].n + (perM[k].n === 1 ? ' fattura estera' : ' fatture estere') + ', TD17/TD18/TD19, IVA ' + eur(r2(perM[k].iva)) + ' (si versa col trimestre)', null);
+  });
   var SCAD_T = { 1: y + '-05-16', 2: y + '-08-16', 3: y + '-11-16', 4: (y + 1) + '-02-16' };
   Object.keys(perT).forEach(function (t) {
     add(SCAD_T[t], 'IVA reverse charge ' + t + '° trimestre ' + y,
@@ -597,6 +616,11 @@ function render() {
   // --- riepilogo
   var warn = [];
   if (!S.ateco.length) warn.push('Aggiungi le tue attività (codice ATECO e coefficiente) in Impostazioni.');
+  // Se un'attivita' viene cancellata dalle Impostazioni, le sue vendite restano ma il
+  // coefficiente diventa 0 e il reddito sparisce: senza questo avviso l'imposta calava
+  // da sola, senza che niente lo dicesse.
+  var orfane = c.righe.filter(function (r) { return !atecoOf(r.codice); });
+  if (orfane.length) warn.push('⛔ ' + eur(orfane.reduce(function (t, r) { return t + r.ricavi; }, 0)) + ' di vendite ' + y + ' hanno un codice ATECO che non è più in Impostazioni (' + orfane.map(function (r) { return r.codice; }).join(', ') + '): per quelle il coefficiente vale 0 e il reddito non viene contato. Rimetti il codice in Impostazioni o correggi le vendite.');
   if (!S.regime.inizio) warn.push('Inserisci la data di inizio attività in Impostazioni: serve per i mesi INPS e il limite ricavi del primo anno.');
   var ra = regoleAnno(y);
   if (!window.REGOLE) warn.push('Regole di legge non caricate (regole.js): uso i valori di riserva del 2026.');
