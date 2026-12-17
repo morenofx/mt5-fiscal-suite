@@ -463,7 +463,9 @@ function giorniAttivi(y) {
   return { g: Math.round((fine - di) / 864e5) + 1, tot: tot };
 }
 function spesaEur(s) {
-  if (s.valuta === 'EUR') return { eur: s.importo, nota: '' };
+  // Senza valuta scritta la spesa e' in euro: prima partiva una richiesta di cambio
+  // per la valuta "undefined", che falliva e lasciava l'importo senza conversione.
+  if (!s.valuta || s.valuta === 'EUR') return { eur: s.importo, nota: '' };
   var r = (typeof FX !== 'undefined') ? FX.usdToEur(s.importo, s.data, s.valuta) : { eur: null };
   if (r.eur == null) return { eur: null, nota: 'cambio BCE non ancora scaricato' };
   return { eur: r2(r.eur), nota: 'cambio BCE ' + r.rate.toFixed(4) + ' del ' + dIt(r.refDate) };
