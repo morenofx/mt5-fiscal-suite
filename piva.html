@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
-<script src="fx.js?v=2026-12-17b"></script>
+<script src="fx.js?v=2026-12-17c"></script>
 <script src="regole.js?v=2026-12-17"></script>
 <style>
   :root {
@@ -583,11 +583,17 @@ function scadenze(y) {
     perM[k] = perM[k] || { n: 0, iva: 0 };
     perM[k].n++; perM[k].iva += iv;
   });
+  var oggiISO = new Date().toISOString().slice(0, 10);
   Object.keys(perM).forEach(function (k) {
     var mm = parseInt(k.slice(5, 7), 10), yy = +k.slice(0, 4);
     var dopo = mm === 12 ? (yy + 1) + '-01-15' : yy + '-' + ('0' + (mm + 1)).slice(-2) + '-15';
-    add(dopo, 'Autofattura allo SdI per le fatture di ' + MESI[mm - 1] + ' ' + yy,
-        perM[k].n + (perM[k].n === 1 ? ' fattura estera' : ' fatture estere') + ', TD17/TD18/TD19, IVA ' + eur(r2(perM[k].iva)) + ' (si versa col trimestre)', null);
+    // Solo i mesi ancora da fare: per quelli passati l'autofattura l'ha gia' mandata
+    // il consulente, e metterli in elenco come arretrati rossi e' solo rumore.
+    if (dopo < oggiISO) return;
+    var x = { data: dopo, cosa: 'Autofattura allo SdI per le fatture di ' + MESI[mm - 1] + ' ' + yy,
+      dett: perM[k].n + (perM[k].n === 1 ? ' fattura estera' : ' fatture estere') + ', TD17/TD18/TD19, IVA ' + eur(r2(perM[k].iva)) + ' — la manda il consulente finche' + "'" + ' ce l' + "'" + 'hai; l' + "'" + 'IVA si versa col trimestre',
+      imp: null, promemoria: true };
+    L.push(x);
   });
   var SCAD_T = { 1: y + '-05-16', 2: y + '-08-16', 3: y + '-11-16', 4: (y + 1) + '-02-16' };
   Object.keys(perT).forEach(function (t) {
@@ -750,9 +756,9 @@ function pagata(s) { return !!(S.pagati && S.pagati[dueKey(s)]); }
 function dueHtml(s) {
   var oggi = new Date().toISOString().slice(0, 10), pg = S.pagati && S.pagati[dueKey(s)];
   var stato = pg
-    ? '<span class="tag ok" style="background:rgba(16,185,129,.15)">' + (/^Dichiarazione/.test(s.cosa) ? 'Fatto' : 'Pagato') + (pg.importo != null ? ' ' + eur(pg.importo) : '') + '</span> <button class="btn del" data-edit="' + esc(dueKey(s)) + '" title="Correggi importo pagato">✎</button><button class="btn del" data-unpay="' + esc(dueKey(s)) + '" title="Non l\'ho pagato">↺</button>'
-    : (s.data < oggi ? '<span class="tag" style="color:var(--red);border-color:rgba(239,68,68,.4)">da verificare</span> ' : '') +
-      '<button class="btn ghost small" data-pay="' + esc(dueKey(s)) + '" data-imp="' + (s.imp != null ? s.imp : '') + '">' + (/^Dichiarazione/.test(s.cosa) ? 'Segna fatto' : 'Segna pagato') + '</button>';
+    ? '<span class="tag ok" style="background:rgba(16,185,129,.15)">' + (/^Dichiarazione|^Autofattura/.test(s.cosa) ? 'Fatta' : 'Pagato') + (pg.importo != null ? ' ' + eur(pg.importo) : '') + '</span> <button class="btn del" data-edit="' + esc(dueKey(s)) + '" title="Correggi importo pagato">✎</button><button class="btn del" data-unpay="' + esc(dueKey(s)) + '" title="Non l\'ho pagato">↺</button>'
+    : (s.data < oggi && !s.promemoria ? '<span class="tag" style="color:var(--red);border-color:rgba(239,68,68,.4)">da verificare</span> ' : '') +
+      '<button class="btn ghost small" data-pay="' + esc(dueKey(s)) + '" data-imp="' + (s.imp != null ? s.imp : '') + '">' + (/^Dichiarazione|^Autofattura/.test(s.cosa) ? 'Segna fatta' : 'Segna pagato') + '</button>';
   if (f24Righe(s).length) stato += ' <button class="btn ghost small" data-f24="' + s.data + '" title="Modulo F24 compilato per questa data">📄 F24</button>';
   if (s.extraId) stato += ' <button class="btn del" data-delextra="' + s.extraId + '" title="Elimina">×</button>';
   return '<div class="due"><div class="d">' + dIt(s.data) + '</div><div class="w">' + esc(s.cosa) + '<small>' + esc(s.dett) + '</small><div style="margin-top:6px">' + stato + '</div></div><div class="num">' + (s.imp != null ? eur(s.imp) : '') + '</div></div>';
