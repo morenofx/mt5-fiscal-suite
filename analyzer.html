@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-17c"></script>
+  <script src="fx.js?v=2026-12-17d"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -2559,7 +2559,10 @@
           const testa = `<strong>${tok}</strong>: ${verso} ${Math.abs(v).toFixed(2)} ${cur}${dove}`;
           const ok = contropartiOk[tok];
           if (ok) {
+            // Una nota si cambia spesso (il broker risponde, arriva l'estratto):
+            // senza questo bottone bisognava annullare e riscriverla da capo.
             return `<span style="color:var(--green);">✔</span> ${testa} — <em>verificato il ${ok.data}: ${ok.nota}</em> ` +
+                   `<button onclick="segnaControparte('${tok}')" style="background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.45);color:var(--gold);border-radius:4px;font-size:10px;padding:1px 6px;cursor:pointer;margin-right:4px;">✍ cambia la nota</button>` +
                    `<button onclick="scordaControparte('${tok}')" style="background:none;border:1px solid var(--border);color:var(--text-muted);border-radius:4px;font-size:10px;padding:1px 6px;cursor:pointer;">annulla</button>`;
           }
           // Un wallet del broker (suffisso CW, o la parola wallet) non e' un conto
