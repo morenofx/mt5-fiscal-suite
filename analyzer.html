@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-17g"></script>
+  <script src="fx.js?v=2026-12-17h"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -2882,7 +2882,16 @@
         let esito, nota;
         if (!d) { esito = 'error'; nota = 'il report non ha la data di generazione: rimandalo'; }
         else if (a.saldoFile === 'MISMATCH') { esito = 'error'; nota = 'quando e\' partito il saldo non tornava (storia incompleta): rimandalo'; }
-        else if (vuoto && ultimoMov && FX.toISO(ultimoMov) <= d) { esito = 'ok'; nota = 'conto vuoto, nessun movimento dopo il report: non serve rimandarlo'; }
+        // Conto svuotato e mai piu' toccato: e' finito, e va detto chiaro, perche'
+        // e' l'unico che non serve piu' riesportare a ogni giro. Ma "chiuso" non
+        // vuol dire "fuori dalla dichiarazione": nell'anno in cui e' stato chiuso
+        // resta nel quadro RW per i giorni in cui era aperto.
+        else if (vuoto && ultimoMov && FX.toISO(ultimoMov) <= d) {
+          esito = 'chiuso';
+          const q = FX.toISO(ultimoMov);
+          nota = `svuotato il ${q.slice(8, 10)}/${q.slice(5, 7)}/${q.slice(0, 4)} e mai piu' usato: non serve rimandarlo` +
+                 (+q.slice(0, 4) >= chiuso ? ` (resta nel quadro RW ${q.slice(0, 4)} per i giorni in cui era aperto)` : '');
+        }
         else if (d < inizioAnno) { esito = 'error'; nota = `generato prima della fine del ${chiuso}: manca una parte dell'anno, rimandalo`; }
         else if (dicembre) {
           esito = 'warn';
@@ -2907,17 +2916,25 @@
       if (!accounts.length) { el.innerHTML = portafogli.length ? '<div class="card-title">📮 Stato invii</div>' + renderPortafogli() : ''; return; }
       const s = statoInvii();
       const nR = s.filter(x => x.esito === 'error').length, nG = s.filter(x => x.esito === 'warn').length;
+      const nC = s.filter(x => x.esito === 'chiuso').length;
+      const vivi = s.length - nC;
       const nAuto = s.filter(x => x.auto).length;
-      const pallino = e => `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${e === 'ok' ? 'var(--green)' : (e === 'warn' ? 'var(--gold)' : 'var(--red)')};"></span>`;
+      const pallino = e => e === 'chiuso'
+        ? '<span title="conto chiuso" style="font-size:12px;">💤</span>'
+        : `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${e === 'ok' ? 'var(--green)' : (e === 'warn' ? 'var(--gold)' : 'var(--red)')};"></span>`;
       let mancanti = null;
       try { mancanti = eseguiVerifiche().find(c => c.titolo === 'Conti collegati di cui manca il report'); } catch (e) {}
       const testa = nR
         ? `<div class="status error" style="font-size:14px;">🔴 ${nR} ${nR === 1 ? 'conto da rimandare' : 'conti da rimandare'}${nG ? `, 🟡 ${nG} da rimandare dopo il 1 gennaio` : ''}.</div>`
         : (nG ? `<div class="status" style="background:var(--gold-dim);border:1px solid rgba(245,158,11,0.4);color:var(--gold);font-size:14px;">🟡 Tutto a posto per ora: ${nG} ${nG === 1 ? 'conto va rimandato' : 'conti vanno rimandati'} dopo il 1 gennaio.</div>`
-             : `<div class="status success" style="font-size:14px;">🟢 Tutti i ${s.length} report sono aggiornati.</div>`);
+             : `<div class="status success" style="font-size:14px;">🟢 Tutti i ${vivi} report dei conti attivi sono aggiornati.</div>`);
       el.innerHTML = `<div class="card-title">📮 Stato invii</div>
         ${testa}
         <div style="font-size:12px;color:var(--text-dim);margin:8px 0 10px;">${s.length} conti · ${nAuto} arrivati dall'EA/script · ${s.length - nAuto} da export a mano</div>
+        ${nC ? `<div class="status" style="background:rgba(148,163,184,0.10);border:1px solid var(--border);color:var(--text-dim);font-size:13px;margin-bottom:10px;">
+          💤 <strong style="color:var(--text);">${nC} ${nC === 1 ? 'conto chiuso' : 'conti chiusi'}</strong>: svuotati e mai piu' usati, il loro report e' definitivo.
+          Non vanno riesportati, nemmeno a gennaio: ${s.filter(x => x.esito === 'chiuso').map(x => `<strong>${x.a.accountNumber}</strong>`).join(', ')}.
+          Restano comunque nei quadri RW degli anni in cui erano aperti.</div>` : ''}
         <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">
           <thead><tr style="text-align:left;color:var(--text-muted);border-bottom:1px solid var(--border);">
             <th style="padding:6px 4px;"></th><th>Broker</th><th>Conto</th><th style="text-align:right;">Saldo</th>

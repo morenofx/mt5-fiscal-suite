@@ -445,7 +445,7 @@
    -------------------------------------------------------------------------- */
 (function (root) {
   'use strict';
-  var VERSIONE = '8.5';
+  var VERSIONE = '8.6';
   var AGGIORNATA = '2026-12-17';           // ISO, giorno dell'ultima modifica
   var MESI = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio',
               'agosto','settembre','ottobre','novembre','dicembre'];
