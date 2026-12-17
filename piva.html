@@ -911,7 +911,7 @@ document.getElementById('fSpesa').addEventListener('submit', function (e) {
   var fine = function () { S.spese.push(s); f.importo.value = ''; f.oggetto.value = ''; f.iva.value = ''; f.doc.value = ''; save(); };
   if (file) DOCS.allega(s, file).then(fine).catch(function (err) { alert(err.message || err); });
   else fine();
-  if (s.valuta !== 'EUR' && typeof FX !== 'undefined') caricaCambi([parseInt(s.data.slice(0, 4), 10)], [s.valuta]);
+  if (s.valuta && s.valuta !== 'EUR' && typeof FX !== 'undefined') caricaCambi([parseInt(s.data.slice(0, 4), 10)], [s.valuta]);
 });
 // Compilando il fornitore, riprende paese/P.IVA/natura dall'ultima spesa uguale.
 document.querySelector('#fSpesa [name=fornitore]').addEventListener('change', function (e) {
@@ -1563,7 +1563,7 @@ document.addEventListener('click', function (e) { if (e.target.id === 'fileReope
   if (typeof SUITE !== 'undefined') document.getElementById('suiteLabel').textContent = SUITE.label;
   render();
   var val = {}, an = {};
-  S.spese.forEach(function (s) { if (s.valuta !== 'EUR') { val[s.valuta] = 1; an[s.data.slice(0, 4)] = 1; } });
+  S.spese.forEach(function (s) { if (s.valuta && s.valuta !== 'EUR') { val[s.valuta] = 1; an[s.data.slice(0, 4)] = 1; } });
   caricaCambi(Object.keys(an).map(Number), Object.keys(val));
   FILE.init();
 })();
