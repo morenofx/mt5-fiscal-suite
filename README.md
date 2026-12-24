@@ -136,7 +136,7 @@ controllo che ha rivelato l'assenza di commissioni e swap dal calcolo: con il so
 l'identità falliva su 7 conti su 9, includendo `Commission` e `Swap` chiude a zero su tutti.
 Gli altri controlli: continuità dei saldi fra anni, conti con giacenza ma senza report negli anni
 successivi, report che non partono da saldo zero, qualità dei cambi applicati, movimenti
-classificati solo dal segno, broker non riconosciuto, quadratura RT21 − RT22 = RT23, bonus esclusi,
+classificati solo dal segno, broker non riconosciuto, quadratura del quadro RT, bonus esclusi,
 anni non ancora chiusi, report generati prima della fine dell'anno che dichiarano.
 
 Nel calculator: righe duplicate (tabella incollata due volte), righe senza data o fuori anno,
@@ -150,10 +150,16 @@ per i prodotti finanziari detenuti negli Stati dell'elenco del **DM 4 maggio 199
 elenco determina, sul quadro RW, il raddoppio delle sanzioni in caso di omissione e termini di
 accertamento più lunghi.
 
-Il **codice individuazione bene** della colonna 3 del rigo RW non è dichiarato da questo documento:
-le fonti divergono fra 20 (dossier titoli / conto trading presso intermediario estero) e 14 (categoria
-residuale), e non è un dato ricavabile dai report MT5. Va preso dalle istruzioni ufficiali del modello
-dell'anno d'imposta. Il documento riporta tutto il resto del rigo: Stato, valore, giorni, aliquota.
+**Dalla v8.7** (lette sulle istruzioni ufficiali Redditi PF 2026):
+
+- IVAFE sul **valore finale** (31 dicembre o fine detenzione), non sulla media; se il totale non
+  supera 12 euro non si versa. Conto svuotato: saldo prima dell'ultima uscita.
+- Righi RT: **RT11 / RT52 / RT73 dal 2024**; RT21-RT23 solo fino al 2023.
+- Colonna 4: codici dell'Agenzia (Cayman 211, Seychelles 189, Saint Vincent 196, Australia 007), non ISO.
+- Valore iniziale di un conto nuovo: il saldo del primo giorno, non zero.
+- Un conto fermo con un residuo compare in RW anche negli anni senza movimenti.
+
+Il **codice individuazione bene** (colonna 3) resta da confermare: proposta 9, alternative 20 o 1.
 
 L'elenco usato è quello del testo in vigore pubblicato dall'Agenzia delle Entrate: vi figurano
 `Isole Cayman (The Cayman Islands)` e `Seicelle (Republic of Seychelles)`, entrambe senza la nota

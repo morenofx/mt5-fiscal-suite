@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-17h"></script>
+  <script src="fx.js?v=2026-12-24a"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -433,59 +433,103 @@
     
     // Broker → Paese mapping (entità giuridica reale)
     // blackList = paese a fiscalità privilegiata DM 4/5/1999 → sanzioni RW raddoppiate, prescrizione 8 anni
-    // Nota: Cayman uscita dalla black list dal 2023; mantenuta per anni precedenti
+    // code = codice dell'"Elenco Paesi e territori esteri" delle istruzioni Redditi PF
+    // (Fascicolo 1, appendice), quello che va nella colonna 4 del rigo RW. NON e' il
+    // codice ISO: fino alla v8.6 qui c'erano gli ISO (Cayman 136 invece di 211).
     const brokerCountries = {
       // IC Markets — Raw Trading Ltd è l'entità Seychelles (server SC)
-      // Nota: Seychelles era in black list italiana (DM 4/5/1999), uscita di fatto nel 2017 dopo modifiche legislative
-      // Per cautela manteniamo flag fino al 2017 (tutti i tuoi anni di trading sono dopo, quindi NON black list)
       // Le Seicelle sono nell'elenco del DM 4/5/1999 (testo in vigore sul sito
       // dell'Agenzia delle Entrate): "Seicelle (Republic of Seychelles)", senza
       // la nota di eliminazione che accompagna i paesi rimossi. Nessuna scadenza.
-      'raw trading': { code: '690', name: 'Seychelles', displayName: 'IC Markets (Raw Trading Ltd)', blackList: true },
-      'international capital markets': { code: '036', name: 'Australia', displayName: 'IC Markets (AU)', blackList: false },
-      'ic markets': { code: '036', name: 'Australia', displayName: 'IC Markets (AU)', blackList: false, generico: true },
-      'icmarkets': { code: '036', name: 'Australia', displayName: 'IC Markets (AU)', blackList: false, generico: true },
+      'raw trading': { code: '189', name: 'Seychelles', displayName: 'IC Markets (Raw Trading Ltd)', blackList: true },
+      'international capital markets': { code: '007', name: 'Australia', displayName: 'IC Markets (AU)', blackList: false },
+      'ic markets': { code: '007', name: 'Australia', displayName: 'IC Markets (AU)', blackList: false, generico: true },
+      'icmarkets': { code: '007', name: 'Australia', displayName: 'IC Markets (AU)', blackList: false, generico: true },
       // Vantage — distinguere entità: International (Cayman) vs Global Prime (UK) vs altre
       // Idem per le Cayman: "Isole Cayman (The Cayman Islands)" nello stesso elenco.
-      'vantage international': { code: '136', name: 'Cayman Islands', displayName: 'Vantage (Cayman)', blackList: true },
-      'vantage global prime': { code: '036', name: 'Australia', displayName: 'Vantage Global Prime (AU)', blackList: false },
-      'vantage global': { code: '826', name: 'Regno Unito', displayName: 'Vantage (UK)', blackList: false },
+      'vantage international': { code: '211', name: 'Cayman Islands', displayName: 'Vantage (Cayman)', blackList: true },
+      'vantage global prime': { code: '007', name: 'Australia', displayName: 'Vantage Global Prime (AU)', blackList: false },
+      // Vantage Global Limited: licenza VFSC, Port Vila (dalle loro e-mail, dic 2026).
+      // Vanuatu e' nell'elenco del DM 4/5/1999.
+      'vantage global limited': { code: '121', name: 'Vanuatu', displayName: 'Vantage Global Limited (Vanuatu)', blackList: true },
+      'vantage global prime llp': { code: '031', name: 'Regno Unito', displayName: 'Vantage Global Prime LLP (UK)', blackList: false },
+      'vantage global': { code: '121', name: 'Vanuatu', displayName: 'Vantage Global', blackList: true, generico: true },
       'vantage markets (pty)': { code: '078', name: 'Sudafrica', displayName: 'Vantage Markets (Pty) Ltd', blackList: false },
       'vantage markets pty': { code: '078', name: 'Sudafrica', displayName: 'Vantage Markets (Pty) Ltd', blackList: false },
       // Regola generica: si applica quando l'entita' giuridica non e' riconosciuta.
       // Il paese che ne esce e' un'ipotesi, non un dato: viene segnalato nella verifica.
-      'vantage': { code: '136', name: 'Cayman Islands', displayName: 'Vantage', blackList: true, generico: true },
+      'vantage': { code: '211', name: 'Cayman Islands', displayName: 'Vantage', blackList: true, generico: true },
       // AxiCorp — Pty Ltd = Australia, AxiCorp Limited = UK
-      'axicorp financial services pty': { code: '036', name: 'Australia', displayName: 'AxiCorp (AU)', blackList: false },
-      'axicorp limited': { code: '826', name: 'Regno Unito', displayName: 'Axi (UK)', blackList: false },
-      'axicorp': { code: '036', name: 'Australia', displayName: 'AxiCorp', blackList: false, generico: true },
-      'axi': { code: '036', name: 'Australia', displayName: 'Axi', blackList: false, generico: true },
-      'axitrader': { code: '036', name: 'Australia', displayName: 'AxiTrader', blackList: false },
+      'axicorp financial services pty': { code: '007', name: 'Australia', displayName: 'AxiCorp (AU)', blackList: false },
+      'axicorp limited': { code: '031', name: 'Regno Unito', displayName: 'Axi (UK)', blackList: false },
+      'axicorp': { code: '007', name: 'Australia', displayName: 'AxiCorp', blackList: false, generico: true },
+      'axi': { code: '007', name: 'Australia', displayName: 'Axi', blackList: false, generico: true },
+      'axitrader': { code: '007', name: 'Australia', displayName: 'AxiTrader', blackList: false },
       // Altri broker comuni
-      'pepperstone': { code: '036', name: 'Australia', displayName: 'Pepperstone', blackList: false },
+      'moneta markets (pty)': { code: '078', name: 'Sudafrica', displayName: 'Moneta Markets (Pty) Ltd', blackList: false },
+      'switch markets pty': { code: '007', name: 'Australia', displayName: 'Switch Markets Pty Ltd', blackList: false },
+      'pepperstone': { code: '007', name: 'Australia', displayName: 'Pepperstone', blackList: false },
       // FP Markets: "FP Trading LLC" e' l'entita' di Saint Vincent e Grenadine (FSA SVG,
       // 126 LLC 2019), quella dei conti FPTrading-Live. Saint Vincent e Grenadine e'
       // nell'elenco del DM 4/5/1999 (art. 1, testo GU n. 107 del 10/5/1999).
-      'fp trading llc': { code: '670', name: 'Saint Vincent e Grenadine', displayName: 'FP Markets (FP Trading LLC)', blackList: true },
-      'fp trading': { code: '670', name: 'Saint Vincent e Grenadine', displayName: 'FP Markets (FP Trading)', blackList: true, generico: true },
-      'fpmarkets': { code: '036', name: 'Australia', displayName: 'FP Markets', blackList: false },
-      'fp markets': { code: '036', name: 'Australia', displayName: 'FP Markets', blackList: false },
-      'fxpro': { code: '196', name: 'Cipro', displayName: 'FxPro', blackList: false },
-      'xm': { code: '196', name: 'Cipro', displayName: 'XM', blackList: false },
-      'exness': { code: '196', name: 'Cipro', displayName: 'Exness', blackList: false },
-      'roboforex': { code: '196', name: 'Cipro', displayName: 'RoboForex', blackList: false },
-      'fxtm': { code: '196', name: 'Cipro', displayName: 'FXTM', blackList: false },
-      'hotforex': { code: '196', name: 'Cipro', displayName: 'HotForex', blackList: false },
-      'hfm': { code: '196', name: 'Cipro', displayName: 'HFM', blackList: false },
-      'tickmill': { code: '826', name: 'Regno Unito', displayName: 'Tickmill', blackList: false },
-      'fxcm': { code: '826', name: 'Regno Unito', displayName: 'FXCM', blackList: false },
-      'oanda': { code: '826', name: 'Regno Unito', displayName: 'Oanda', blackList: false },
-      'ig': { code: '826', name: 'Regno Unito', displayName: 'IG', blackList: false },
-      'admirals': { code: '372', name: 'Estonia', displayName: 'Admirals', blackList: false },
-      'admiral markets': { code: '372', name: 'Estonia', displayName: 'Admiral Markets', blackList: false },
-      'default': { code: '196', name: 'Cipro', displayName: 'Broker estero', blackList: false, generico: true }
+      'fp trading llc': { code: '196', name: 'Saint Vincent e Grenadine', displayName: 'FP Markets (FP Trading LLC)', blackList: true },
+      'fp trading': { code: '196', name: 'Saint Vincent e Grenadine', displayName: 'FP Markets (FP Trading)', blackList: true, generico: true },
+      'fp markets llc': { code: '196', name: 'Saint Vincent e Grenadine', displayName: 'FP Markets (LLC)', blackList: true },
+      'fpmarkets': { code: '007', name: 'Australia', displayName: 'FP Markets', blackList: false, generico: true },
+      'fp markets': { code: '007', name: 'Australia', displayName: 'FP Markets', blackList: false, generico: true },
+      // FxPro ha societa' in piu' paesi: solo "FxPro Financial Services" e' certamente Cipro.
+      'fxpro financial': { code: '101', name: 'Cipro', displayName: 'FxPro (Cipro)', blackList: false },
+      'fxpro': { code: '101', name: 'Cipro', displayName: 'FxPro', blackList: false, generico: true },
+      'xm': { code: '101', name: 'Cipro', displayName: 'XM', blackList: false },
+      'exness': { code: '101', name: 'Cipro', displayName: 'Exness', blackList: false, generico: true },
+      'roboforex': { code: '101', name: 'Cipro', displayName: 'RoboForex', blackList: false },
+      'fxtm': { code: '101', name: 'Cipro', displayName: 'FXTM', blackList: false },
+      'hotforex': { code: '101', name: 'Cipro', displayName: 'HotForex', blackList: false },
+      'hfm': { code: '101', name: 'Cipro', displayName: 'HFM', blackList: false },
+      'tickmill': { code: '031', name: 'Regno Unito', displayName: 'Tickmill', blackList: false },
+      'fxcm': { code: '031', name: 'Regno Unito', displayName: 'FXCM', blackList: false },
+      'oanda': { code: '031', name: 'Regno Unito', displayName: 'Oanda', blackList: false },
+      'ig': { code: '031', name: 'Regno Unito', displayName: 'IG', blackList: false },
+      'admirals': { code: '257', name: 'Estonia', displayName: 'Admirals', blackList: false },
+      'admiral markets': { code: '257', name: 'Estonia', displayName: 'Admiral Markets', blackList: false },
+      'default': { code: '101', name: 'Cipro', displayName: 'Broker estero', blackList: false, generico: true }
     };
     
+    // Societa' (e in seconda battuta server) -> paese. Vince la chiave piu' lunga:
+    // "vantage international" prima di "vantage".
+    function trovaPaese(company, serverName) {
+      const testo = ((company || '') + ' ' + (serverName || '')).toLowerCase();
+      const chiave = Object.keys(brokerCountries).filter(k => k !== 'default')
+        .sort((a, b) => b.length - a.length).find(k =>
+          // le sigle corte ("ig", "xm", "axi") valgono solo come inizio di parola
+          k.length > 3 ? testo.includes(k) : new RegExp('(^|[^a-z])' + k).test(testo));
+      return chiave ? brokerCountries[chiave] : brokerCountries.default;
+    }
+
+    // Righi del quadro RT per il forex/CFD al 26%. Il modello e' cambiato:
+    //   fino al 2023 (Redditi PF 2024): sezione II, RT21 / RT22 col. 3 / RT23
+    //   dal 2024 (Redditi PF 2025 e 2026): sezione II-A, RT11 col. 1 e 2, RT52, imposta RT73
+    // Dal 2024 RT21-RT23 riguardano le partecipazioni qualificate: scriverci il forex e' sbagliato.
+    const ULTIMO_ANNO_RIGHI_VERIFICATI = 2025;
+    function righiRT(year) {
+      return parseInt(year, 10) <= 2023
+        ? { pos: 'RT21', neg: 'RT22 col. 3', netto: 'RT23', imposta: '' }
+        : { pos: 'RT11 col. 1', neg: 'RT11 col. 2', netto: 'RT52', imposta: 'RT73' };
+    }
+    function notaRighiRT(year) {
+      const r = righiRT(year), y = parseInt(year, 10);
+      return `${r.pos} = somma dei differenziali positivi · ${r.neg} = somma dei differenziali negativi · ${r.netto} = differenza (col. 2 se positiva, col. 1 se negativa)` +
+        (y > ULTIMO_ANNO_RIGHI_VERIFICATI ? `. <strong>Righi del modello Redditi PF 2026:</strong> da ricontrollare sul modello dell'anno ${y} quando esce` : '');
+    }
+
+    const NOTA_IMPOSTA_CONTO = '<p style="font-size:11px;color:#666;margin-top:6px;">L\'imposta per conto e\' solo indicativa: quella dovuta si calcola sul totale, dopo aver compensato i conti in perdita.</p>';
+
+    // Sotto questa cifra l'IVAFE dell'anno si calcola ma non si versa (rigo RW6).
+    const IVAFE_MINIMO = 12;
+    function notaIvafe(t) {
+      return t.ivafe > 0 && t.ivafeDovuta === 0 ? `non supera ${IVAFE_MINIMO} euro: non si versa` : '';
+    }
+
     // ==================== UI HELPERS ====================
     function showStatus(msg, isError = false) {
       const el = document.getElementById('statusMsg');
@@ -702,6 +746,8 @@
         accounts = JSON.parse(s).map(a => ({
           ...a,
           trades: a.trades.map(t => ({ ...t, date: new Date(t.date) })),
+          // Il paese si ricalcola sempre: quello salvato puo' avere codici vecchi.
+          countryInfo: trovaPaese(a.company, a.serverName),
           balanceTimeline: (a.balanceTimeline || []).map(e => ({ ...e, date: new Date(e.date) })),
           minDate: a.minDate ? new Date(a.minDate) : null,
           maxDate: a.maxDate ? new Date(a.maxDate) : null
@@ -1305,7 +1351,7 @@
       if (!p || !p.righe.length) return '';
       return `<div style="margin-top:16px;padding:14px 16px;background:#fff7ed;border:2px solid #f97316;border-radius:10px;">
         <strong style="color:#9a3412;">Provvigioni da segnalazione (introducing broker) ricevute nel ${year}: € ${p.totale.toFixed(2)}</strong>
-        <p style="margin-top:6px;font-size:12px;color:#7c2d12;">Non sono plusvalenze da negoziazione e <strong>non sono comprese nei righi RT21/RT22</strong>:
+        <p style="margin-top:6px;font-size:12px;color:#7c2d12;">Non sono plusvalenze da negoziazione e <strong>non sono comprese nei righi del quadro RT</strong>:
         maturano sull'operativita' di altri, non su differenziali del dichiarante. Sono esposte qui perche' l'importo esiste e va qualificato:
         se vadano fatturate ed entrino nei corrispettivi, o siano reddito da dichiarare altrove, lo stabilisce il consulente.</p>
         <ul style="margin-top:8px;margin-left:18px;font-size:11px;color:#7c2d12;">${p.righe.map(r => '<li>' + r + '</li>').join('')}</ul>
@@ -1578,15 +1624,7 @@
             // (es. "Raw Trading Ltd" + server "ICMarketsSC" → IC Markets Seychelles)
             const cl = company.toLowerCase();
             const sl = serverName.toLowerCase();
-            const combined = (cl + ' ' + sl).toLowerCase();
-            let countryInfo = brokerCountries.default;
-            // Cerca match più lungo prima (es. "vantage international" > "vantage")
-            const sortedKeys = Object.keys(brokerCountries)
-              .filter(k => k !== 'default')
-              .sort((a, b) => b.length - a.length);
-            for (const b of sortedKeys) {
-              if (combined.includes(b)) { countryInfo = brokerCountries[b]; break; }
-            }
+            const countryInfo = trovaPaese(company, serverName);
             
             // Etichetta visualizzata: nome commerciale + entità giuridica (se diverse)
             let displayCompany = countryInfo.displayName || company;
@@ -1945,6 +1983,21 @@
           if (yearlyData[year].accounts[key]) return;
           yearlyData[year].accounts[key] = createYearAccount(acc, year, timeline, bonus, yearsFound);
         });
+
+        // Un conto fermo ma con un residuo va in RW lo stesso: si aggiungono gli anni
+        // senza movimenti, fino a quello in cui il report e' stato generato.
+        const annoReport = parseInt((String(acc.dataReport || '').match(/\b(20\d\d)\b/) || [])[1], 10);
+        if (timeline.length && annoReport) {
+          for (let y = timeline[0].date.getFullYear() + 1; y <= annoReport; y++) {
+            const prima = timeline.filter(e => e.date < new Date(y, 0, 1));
+            if (!prima.length || prima[prima.length - 1].balance - bonus <= 0.005) continue;
+            if (!yearlyData[y]) yearlyData[y] = { accounts: {}, totals: {} };
+            if (!yearlyData[y].accounts[acc.accountNumber]) {
+              yearsFound.add(y);
+              yearlyData[y].accounts[acc.accountNumber] = createYearAccount(acc, y, timeline, bonus, yearsFound);
+            }
+          }
+        }
       });
       
       // Per ogni account, calcola movimentazioni in EUR usando cambi storici giornalieri
@@ -1999,10 +2052,17 @@
             a.yearPromoEUR = (a.promoEvents || []).reduce((s,e) => s + usdToEur(e.amount, e.date, year, a.currency), 0);
           }
           
-          // IVAFE: 0,2% sul valore medio annuo proporzionato ai giorni
-          const medio = (a.valoreInizialeEUR + a.valoreFinaleEUR) / 2;
+          // Valori del rigo RW: colonna 7 = primo giorno di detenzione, colonna 8 =
+          // 31 dicembre o fine detenzione (per un conto svuotato, il saldo prima dell'uscita).
+          a.rwInizialeEUR = a.currency === 'EUR' ? a.rwIniziale
+            : usdToEur(a.rwIniziale, a.valoreInizialeDate || new Date(parseInt(year), 0, 1), year, a.currency);
+          a.rwFinaleEUR = a.currency === 'EUR' ? a.rwFinale
+            : usdToEur(a.rwFinale, a.valoreFinaleDate || new Date(parseInt(year), 11, 31), year, a.currency);
+
+          // IVAFE: sul valore FINALE (istruzioni Redditi PF, quadro RW, colonne 8 e 29),
+          // in proporzione ai giorni. Fino alla v8.6 era sulla media iniziale/finale.
           a.aliquotaIvafe = aliquotaIvafe(a.countryInfo, year);
-          a.ivafe = medio * a.aliquotaIvafe * (a.giorni / 365);
+          a.ivafe = a.rwFinaleEUR * a.aliquotaIvafe * Math.min(1, a.giorni / giorniAnno(year));
           
           d.totals.trades += a.trades; d.totals.wins += a.wins; d.totals.losses += a.losses;
           d.totals.grossProfit += a.grossProfitEUR; d.totals.grossLoss += a.grossLossEUR;
@@ -2010,6 +2070,7 @@
           d.totals.valoreIniziale += a.valoreInizialeEUR; d.totals.valoreFinale += a.valoreFinaleEUR;
           d.totals.ivafe += a.ivafe;
         });
+        d.totals.ivafeDovuta = d.totals.ivafe > IVAFE_MINIMO ? d.totals.ivafe : 0;
       });
       
       renderExchangeRates(yearsFound);
@@ -2066,8 +2127,9 @@
       const endM = new Date(yeRif.getFullYear(), yeRif.getMonth(), yeRif.getDate());
       
       // Determina la data di inizio
+      const avevaSaldo = beforeYear.length > 0 && valIni > 0.005;
       let startDate;
-      if (beforeYear.length > 0) {
+      if (avevaSaldo || (beforeYear.length > 0 && !fdTY && !feTY)) {
         // Conto pre-esistente: parte dal 1° gennaio dell'anno
         startDate = ys;
       } else if (fdTY || feTY) {
@@ -2082,7 +2144,7 @@
       // Determina la data di fine
       let endDate = endM;
       const lastTY = [...timeline].reverse().find(e => e.date >= ys && e.date <= ye);
-      if (lastTY && (lastTY.balance - bonus) <= 0.50) {
+      if (lastTY && (lastTY.balance - bonus) <= 0.005) {
         // Conto chiuso o svuotato: termina alla data dell'ultima operazione
         endDate = new Date(lastTY.date.getFullYear(), lastTY.date.getMonth(), lastTY.date.getDate());
       }
@@ -2100,7 +2162,7 @@
       // Inizio: prima operazione monetaria nell'anno (per conti nuovi) o 1° gennaio (per pre-esistenti)
       // Fine: ultima operazione (per conti chiusi) o 31 dicembre (per conti ancora attivi)
       let valoreInizialeDate = null, valoreFinaleDate = null;
-      if (beforeYear.length > 0) {
+      if (avevaSaldo) {
         valoreInizialeDate = ys; // 1 gennaio
       } else {
         const firstMonetary = timeline.find(e => e.date >= ys && e.date <= ye &&
@@ -2108,13 +2170,32 @@
         if (firstMonetary) valoreInizialeDate = firstMonetary.date;
       }
       const lastTYevent = [...timeline].reverse().find(e => e.date >= ys && e.date <= ye);
-      if (lastTYevent && (lastTYevent.balance - bonus) <= 0.50) {
+      if (lastTYevent && (lastTYevent.balance - bonus) <= 0.005) {
         valoreFinaleDate = lastTYevent.date; // conto chiuso
       } else {
         valoreFinaleDate = yeRif; // 31 dicembre, oppure oggi se l'anno e' in corso
       }
       
+      // Valori per il rigo RW. valoreIniziale/valoreFinale restano i saldi contabili
+      // (servono alle quadrature); questi sono quelli che chiede il modello.
+      const eventiAnno = timeline.filter(e => e.date >= ys && e.date <= ye);
+      let rwIniziale = valIni, rwFinale = valFin;
+      if (!avevaSaldo) {
+        const primo = eventiAnno.find(e => (e.balance - bonus) > 0.005);
+        if (primo) rwIniziale = primo.balance - bonus;
+      }
+      if (valFin <= 0.005) {
+        // Conto svuotato: si risalgono le uscite dello stesso ultimo giorno.
+        for (let i = eventiAnno.length - 1; i >= 0; i--) {
+          const e = eventiAnno[i];
+          const uscita = (e.isWithdrawal || e.isInternalOut) && e.amount < 0;
+          if (!uscita || e.date.toDateString() !== eventiAnno[eventiAnno.length - 1].date.toDateString()) break;
+          rwFinale = Math.max(0, e.balance - e.amount - bonus);
+        }
+      }
+
       return {
+        rwIniziale, rwFinale,
         accountName: acc.accountName, accountNumber: acc.accountNumber,
         company: acc.company, displayCompany: acc.displayCompany || acc.company,
         serverName: acc.serverName || '',
@@ -2149,7 +2230,7 @@
       let totalTrades = 0, totalProfit = 0, totalIVAFE = 0, totalRT = 0;
       Object.values(yearlyData).forEach(d => {
         totalTrades += d.totals.trades; totalProfit += d.totals.netProfit;
-        totalIVAFE += d.totals.ivafe;
+        totalIVAFE += d.totals.ivafeDovuta;
         if (d.totals.netProfit > 0) totalRT += d.totals.netProfit * 0.26;
       });
       
@@ -2183,7 +2264,7 @@
           
           // Badge sotto il nome broker, non accanto (evita overflow su layout stretto)
           const isBlackListYear = inBlackList(a.countryInfo, year);
-          const onlyBalance = a.trades === 0 && (a.valoreInizialeEUR > 0 || a.valoreFinaleEUR > 0);
+          const onlyBalance = a.trades === 0 && (a.rwInizialeEUR > 0 || a.rwFinaleEUR > 0);
           let badges = '';
           if (isBlackListYear) badges += `<span style="display:inline-block;background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.4);color:#f87171;padding:1px 6px;border-radius:4px;font-size:9px;font-weight:600;margin:2px 2px 0 0;white-space:nowrap;">⚠️ BLACK LIST</span>`;
           if (onlyBalance) badges += `<span style="display:inline-block;background:rgba(245,158,11,0.15);border:1px solid rgba(245,158,11,0.4);color:#fbbf24;padding:1px 6px;border-radius:4px;font-size:9px;font-weight:600;margin:2px 2px 0 0;white-space:nowrap;">📌 SOLO RW</span>`;
@@ -2201,7 +2282,7 @@
             <div class="account-stat"><div class="label">Trade</div><div class="value">${a.trades}</div></div>
             <div class="account-stat"><div class="label">Profitto</div><div class="value ${a.netProfitEUR >= 0 ? 'profit' : 'loss'}">€${a.netProfitEUR.toFixed(2)}</div></div>
             <div class="account-stat"><div class="label">RT 26%</div><div class="value loss">€${imp.toFixed(2)}</div></div>
-            <div class="account-stat"><div class="label">Val.Ini/Fin</div><div class="value" style="font-size:11px;">${a.valoreInizialeEUR.toFixed(2)} → ${a.valoreFinaleEUR.toFixed(2)}</div></div>
+            <div class="account-stat"><div class="label">RW ini/fin</div><div class="value" style="font-size:11px;">${a.rwInizialeEUR.toFixed(2)} → ${a.rwFinaleEUR.toFixed(2)}</div></div>
             <div class="account-stat"><div class="label">Giorni</div><div class="value">${a.giorni}</div></div>
             ${dataRep ? `<div class="account-stat"><div class="label">Report del</div><div class="value" style="font-size:11px;">${dataRep}</div></div>` : ''}
             <div class="account-stat"><div class="label">IVAFE</div><div class="value text-gold">€${a.ivafe.toFixed(2)}</div></div>
@@ -2220,7 +2301,7 @@
           </div>
           ${accHTML}
           <div class="info-box">
-            <strong>Riepilogo ${year}:</strong> ${t.trades} trade | Profitto: €${t.netProfit.toFixed(2)} | RT: €${rt.toFixed(2)} | IVAFE: €${t.ivafe.toFixed(2)} | <strong>Totale: €${(rt + t.ivafe).toFixed(2)}</strong>
+            <strong>Riepilogo ${year}:</strong> ${t.trades} trade | Profitto: €${t.netProfit.toFixed(2)} | RT: €${rt.toFixed(2)} | IVAFE: €${t.ivafe.toFixed(2)}${notaIvafe(t) ? ' (' + notaIvafe(t) + ')' : ''} | <strong>Totale da versare: €${(rt + t.ivafeDovuta).toFixed(2)}</strong>
           </div>
         </div>`;
       });
@@ -2296,7 +2377,7 @@
             const t = yearlyData[y].totals;
             const imp = t.netProfit > 0 ? t.netProfit * 0.26 : 0;
             h += voce('pg-anni', y + (annoProvvisorio(y) ? ' ⏳' : ''),
-                      { anno: y, coda: '€' + (imp + t.ivafe).toFixed(0) });
+                      { anno: y, coda: '€' + (imp + t.ivafeDovuta).toFixed(0) });
           });
         }
         h += '<div class="etichetta">Documenti</div>';
@@ -2354,7 +2435,7 @@
 
       // 2) Imposte per anno (RT + IVAFE)
       const rtY = years.map(y=> yearlyData[y].totals.netProfit>0 ? yearlyData[y].totals.netProfit*0.26 : 0);
-      const ivY = years.map(y=> yearlyData[y].totals.ivafe);
+      const ivY = years.map(y=> yearlyData[y].totals.ivafeDovuta);
       _fxCharts.push(new Chart(document.getElementById('chTax'), {
         type:'bar',
         data:{labels:years, datasets:[
@@ -2540,11 +2621,11 @@
       anni.forEach(y => {
         const t = yearlyData[y].totals;
         const d = t.grossProfit - Math.abs(t.grossLoss) - t.netProfit;
-        if (Math.abs(d) > 0.02) rt.push(`${y}: RT21 − RT22 − RT23 = ${d.toFixed(2)}`);
+        if (Math.abs(d) > 0.02) rt.push(`${y}: ${righiRT(y).pos} − ${righiRT(y).neg} − ${righiRT(y).netto} = ${d.toFixed(2)}`);
       });
       add('Quadratura del quadro RT', rt.length ? 'error' : 'ok',
           rt.length ? 'Corrispettivi meno costi non danno la plusvalenza dichiarata.'
-                    : 'Per ogni anno RT21 − RT22 = RT23.', rt);
+                    : 'Per ogni anno differenziali positivi meno negativi danno la plusvalenza netta.', rt);
 
       // --- 4ter. Aggiornamento dei report ---
       // Un report generato prima della fine di un anno chiuso non puo' contenerlo
@@ -2607,7 +2688,7 @@
         });
         add('Provvigioni da segnalazione (IB)', 'warn',
             'Denaro arrivato da un conto di affiliazione: matura sull\'operativita\' di altri, non su tuoi differenziali. ' +
-            'Per questo NON entra nei righi RT21/RT22 e non gonfia la plusvalenza. Ma e\' un importo che esiste e che oggi ' +
+            'Per questo NON entra nei righi del quadro RT e non gonfia la plusvalenza. Ma e\' un importo che esiste e che oggi ' +
             'non compare in nessun quadro: va qualificato dal consulente (fatturato ed entrato nei corrispettivi, oppure ' +
             'reddito da dichiarare altrove). Compare a parte sul Quadro RT che generi.', righeProv);
       }
@@ -2620,7 +2701,7 @@
         Object.values(yearlyData[y].accounts).forEach(a => {
           if (!inBlackList(a.countryInfo, y)) return;
           bl.push(`${y} · conto ${a.accountNumber} · ${a.countryInfo.name} (${a.countryInfo.code}) · ` +
-                  `giacenza finale € ${a.valoreFinaleEUR.toFixed(2)} · IVAFE € ${a.ivafe.toFixed(2)} ` +
+                  `valore finale RW € ${a.rwFinaleEUR.toFixed(2)} · IVAFE € ${a.ivafe.toFixed(2)} ` +
                   `al ${((a.aliquotaIvafe || 0.002) * 1000).toFixed(0)} per mille`);
         });
       });
@@ -3015,6 +3096,10 @@
     // Aliquota IVAFE dell'anno: 2 per mille ordinario, 4 per mille per i prodotti
     // finanziari detenuti in Stati a fiscalita' privilegiata. La maggiorazione e'
     // stata introdotta dalla Legge di Bilancio 2024, quindi vale dal 2024 in poi.
+    function giorniAnno(year) {
+      const y = parseInt(year, 10);
+      return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365;
+    }
     function aliquotaIvafe(countryInfo, year) {
       return (parseInt(year, 10) >= 2024 && inBlackList(countryInfo, year)) ? 0.004 : 0.002;
     }
@@ -3074,14 +3159,14 @@
         <div id="rc">
           <div class="header"><h1>📊 QUADRO RT — PLUSVALENZE FINANZIARIE</h1><div class="sub">Anno d'imposta ${year} • Generato il ${new Date().toLocaleDateString('it-IT')}</div></div>
           <div class="section"><h2>📋 Riepilogo</h2>
-            <div class="row"><span>Totale Corrispettivi (RT21)</span><span style="font-weight:600">€ ${t.grossProfit.toFixed(2)}</span></div>
-            <div class="row"><span>Totale Costi (RT22)</span><span style="font-weight:600">€ ${Math.abs(t.grossLoss).toFixed(2)}</span></div>
-            <div class="row"><span>Plusvalenza Netta (RT23)</span><span style="font-weight:600;color:${t.netProfit>=0?'#22c55e':'#ef4444'}">€ ${t.netProfit.toFixed(2)}</span></div>
-            <p style="font-size:11px;color:#666;margin-top:8px;">RT21 = somma dei differenziali positivi · RT22 = somma dei differenziali negativi · RT23 = RT21 − RT22 = € ${(t.grossProfit - Math.abs(t.grossLoss)).toFixed(2)}</p>
+            <div class="row"><span>Differenziali positivi (${righiRT(year).pos})</span><span style="font-weight:600">€ ${t.grossProfit.toFixed(2)}</span></div>
+            <div class="row"><span>Differenziali negativi (${righiRT(year).neg})</span><span style="font-weight:600">€ ${Math.abs(t.grossLoss).toFixed(2)}</span></div>
+            <div class="row"><span>Plusvalenza netta (${righiRT(year).netto})</span><span style="font-weight:600;color:${t.netProfit>=0?'#22c55e':'#ef4444'}">€ ${t.netProfit.toFixed(2)}</span></div>
+            <p style="font-size:11px;color:#666;margin-top:8px;">${notaRighiRT(year)}</p>
           </div>
-          <div class="hl"><div class="label">IMPOSTA SOSTITUTIVA 26% (RT26)</div><div class="value">€ ${imp.toFixed(2)}</div></div>
+          <div class="hl"><div class="label">IMPOSTA SOSTITUTIVA 26%${righiRT(year).imposta ? ' (' + righiRT(year).imposta + ')' : ''}</div><div class="value">€ ${imp.toFixed(2)}</div></div>
           <div class="section"><h2>📑 Dettaglio per Account</h2>
-            <table><thead><tr><th>Account</th><th>Broker</th><th>Valuta</th><th>Profitti</th><th>Perdite</th><th>Netto</th><th>Imposta</th></tr></thead><tbody>${rows}</tbody></table>
+            <table><thead><tr><th>Account</th><th>Broker</th><th>Valuta</th><th>Profitti</th><th>Perdite</th><th>Netto</th><th>Imposta</th></tr></thead><tbody>${rows}</tbody></table>${NOTA_IMPOSTA_CONTO}
           </div>
           <div class="info"><strong>📝 Istruzioni:</strong><ul style="margin-top:8px;margin-left:20px"><li>Compilare il <strong>Quadro RT</strong> del Modello Redditi PF</li><li>Plusvalenze da broker esteri: imposta sostitutiva 26%</li><li>Minusvalenze compensabili nei 4 anni successivi</li></ul>${fxMethodNote(year)}${notaAnnoInCorso(year)}${verificaNote()}${noteControparti()}</div>
           ${notaProvvigioni(year)}
@@ -3117,12 +3202,12 @@
         accHTML += `<div style="background:#f0fdf4;border:2px solid #22c55e;border-radius:12px;padding:20px;margin-bottom:16px">
           <h3 style="color:#16a34a;margin-bottom:12px">Account #${i+1}: ${a.accountNumber}</h3>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:14px">
-            <div><strong>Broker:</strong> ${brokerLabel}${legalEntity}</div><div><strong>Paese:</strong> ${a.countryInfo.name} (Codice: ${a.countryInfo.code})</div>
+            <div><strong>Broker:</strong> ${brokerLabel}${legalEntity}</div><div><strong>Paese:</strong> ${a.countryInfo.name} (codice ${a.countryInfo.code}, col. 4)</div>
             <div><strong>Valuta:</strong> ${a.currency}</div><div><strong>Giorni:</strong> ${a.giorni}</div>
-            <div><strong>Valore Iniziale:</strong> € ${a.valoreInizialeEUR.toFixed(2)}</div><div><strong>Valore Finale:</strong> € ${a.valoreFinaleEUR.toFixed(2)}</div>
+            <div><strong>Valore iniziale (col. 7):</strong> € ${a.rwInizialeEUR.toFixed(2)}</div><div><strong>Valore finale (col. 8):</strong> € ${a.rwFinaleEUR.toFixed(2)}</div>
             ${movNote}
           </div>${bonusNote}${blNote}
-          <div style="margin-top:16px;padding-top:12px;border-top:1px solid #bbf7d0;text-align:right"><span style="font-size:18px;font-weight:700;color:#ca8a04">IVAFE: € ${a.ivafe.toFixed(2)}</span><div style="font-size:11px;color:#666;">aliquota ${((a.aliquotaIvafe || 0.002) * 1000).toFixed(0)} per mille${(a.aliquotaIvafe === 0.004) ? ' (paese a fiscalità privilegiata)' : ''} · ${a.giorni} giorni su 365</div></div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid #bbf7d0;text-align:right"><span style="font-size:18px;font-weight:700;color:#ca8a04">IVAFE: € ${a.ivafe.toFixed(2)}</span><div style="font-size:11px;color:#666;">aliquota ${((a.aliquotaIvafe || 0.002) * 1000).toFixed(0)} per mille${(a.aliquotaIvafe === 0.004) ? ' (paese a fiscalità privilegiata)' : ''} · ${a.giorni} giorni su ${giorniAnno(year)}</div></div>
         </div>`;
       });
       
@@ -3133,8 +3218,8 @@
         <div id="rc">
           <div class="header"><h1>🌍 QUADRO RW — MONITORAGGIO FISCALE</h1><div class="sub">Anno d'imposta ${year} • Generato il ${new Date().toLocaleDateString('it-IT')}</div></div>
           <div style="margin-bottom:32px"><h2 style="font-size:16px;color:#16a34a;text-transform:uppercase;letter-spacing:1px;margin-bottom:16px">📑 Dettaglio Conti Esteri</h2>${accHTML}</div>
-          <div class="hl"><div class="label">TOTALE IVAFE ${year}</div><div class="value">€ ${d.totals.ivafe.toFixed(2)}</div></div>
-          <div class="info"><strong>📝 Istruzioni Quadro RW:</strong><ul style="margin-top:8px;margin-left:20px"><li><strong>Codice individuazione bene (colonna 3):</strong> <span style="color:#b45309;">da confermare</span>. Le fonti divergono fra <strong>20</strong> (dossier titoli / conto trading presso intermediario estero) e <strong>14</strong> (altre attivit&agrave; estere di natura finanziaria, categoria residuale). Non &egrave; un dato che questo documento possa stabilire: va preso dalle istruzioni ufficiali del modello dell'anno d'imposta. Gli altri dati del rigo (Stato, valore, giorni, aliquota) sono quelli riportati qui sopra.</li><li><strong>IVAFE:</strong> 2 per mille sul valore proporzionato ai giorni di detenzione, elevata a <strong>4 per mille dal 2024</strong> per i prodotti finanziari detenuti negli Stati del DM 4/5/1999 (Legge di Bilancio 2024). L'aliquota applicata a ciascun conto è indicata sotto il relativo importo.</li><li><strong>Obbligo monitoraggio:</strong> indipendentemente dall'importo per conti su broker esteri</li><li><strong>Compilare:</strong> Un rigo per ogni conto/broker estero</li></ul>${fxMethodNote(year)}${notaAnnoInCorso(year)}${verificaNote()}${noteControparti()}</div>
+          <div class="hl"><div class="label">TOTALE IVAFE ${year}</div><div class="value">€ ${d.totals.ivafe.toFixed(2)}</div>${notaIvafe(d.totals) ? `<div class="label">${notaIvafe(d.totals)}</div>` : ''}</div>
+          <div class="info"><strong>📝 Istruzioni Quadro RW:</strong><ul style="margin-top:8px;margin-left:20px"><li><strong>Codice individuazione bene (colonna 3):</strong> <span style="color:#b45309;">da confermare</span>. La tabella delle istruzioni Redditi PF 2026 non nomina i conti CFD: la voce pi&ugrave; vicina &egrave; <strong>9</strong> (contratti derivati e altri rapporti finanziari conclusi al di fuori del territorio dello Stato); alternative <strong>20</strong> (conto deposito titoli all'estero) e <strong>1</strong> (conti correnti e depositi esteri). La scelta &egrave; del consulente.</li><li><strong>Colonna 21:</strong> da barrare per i conti segnati come paese a fiscalit&agrave; privilegiata.</li><li><strong>IVAFE:</strong> 2 per mille sul valore finale (colonna 8), in proporzione ai giorni di detenzione, elevata a <strong>4 per mille dal 2024</strong> per i prodotti finanziari detenuti negli Stati del DM 4/5/1999 (Legge di Bilancio 2024). L'aliquota applicata a ciascun conto è indicata sotto il relativo importo.</li><li><strong>Versamento:</strong> codice tributo 4043; se il totale non supera 12 euro non si versa</li><li><strong>Obbligo monitoraggio:</strong> indipendentemente dall'importo per conti su broker esteri</li><li><strong>Compilare:</strong> Un rigo per ogni conto; i conti con stesso codice bene e stesso Stato si possono accorpare conservando il prospetto</li></ul>${fxMethodNote(year)}${notaAnnoInCorso(year)}${verificaNote()}${noteControparti()}</div>
           <div class="footer"><p>${SUITE.label}</p><p>⚠️ Documento indicativo — Consultare un commercialista</p></div>
         </div>
         <script>function dl(){html2pdf().set({margin:10,filename:'Quadro_RW_${year}.pdf',image:{type:'jpeg',quality:0.98},html2canvas:{scale:2},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}}).from(document.getElementById('rc')).save()}<\/script>
@@ -3171,14 +3256,14 @@
           <div class="quadro-page">
             <div class="header-rt"><h1>📊 QUADRO RT — PLUSVALENZE FINANZIARIE</h1><div class="sub">Anno d'imposta ${year}</div></div>
             <div class="section"><h2>📋 Riepilogo</h2>
-              <div class="row"><span>Totale Corrispettivi (RT21)</span><span style="font-weight:600">€ ${t.grossProfit.toFixed(2)}</span></div>
-              <div class="row"><span>Totale Costi (RT22)</span><span style="font-weight:600">€ ${Math.abs(t.grossLoss).toFixed(2)}</span></div>
-              <div class="row"><span>Plusvalenza Netta (RT23)</span><span style="font-weight:600;color:${t.netProfit>=0?'#22c55e':'#ef4444'}">€ ${t.netProfit.toFixed(2)}</span></div>
-            <p style="font-size:11px;color:#666;margin-top:8px;">RT21 = somma dei differenziali positivi · RT22 = somma dei differenziali negativi · RT23 = RT21 − RT22 = € ${(t.grossProfit - Math.abs(t.grossLoss)).toFixed(2)}</p>
+              <div class="row"><span>Differenziali positivi (${righiRT(year).pos})</span><span style="font-weight:600">€ ${t.grossProfit.toFixed(2)}</span></div>
+              <div class="row"><span>Differenziali negativi (${righiRT(year).neg})</span><span style="font-weight:600">€ ${Math.abs(t.grossLoss).toFixed(2)}</span></div>
+              <div class="row"><span>Plusvalenza netta (${righiRT(year).netto})</span><span style="font-weight:600;color:${t.netProfit>=0?'#22c55e':'#ef4444'}">€ ${t.netProfit.toFixed(2)}</span></div>
+            <p style="font-size:11px;color:#666;margin-top:8px;">${notaRighiRT(year)}</p>
             </div>
-            <div class="hl-rt"><div class="label">IMPOSTA SOSTITUTIVA 26% (RT26)</div><div class="value">€ ${imp.toFixed(2)}</div></div>
+            <div class="hl-rt"><div class="label">IMPOSTA SOSTITUTIVA 26%${righiRT(year).imposta ? ' (' + righiRT(year).imposta + ')' : ''}</div><div class="value">€ ${imp.toFixed(2)}</div></div>
             <div class="section"><h2>📑 Dettaglio per Account</h2>
-              <table><thead><tr><th>Account</th><th>Broker</th><th>Valuta</th><th>Profitti</th><th>Perdite</th><th>Netto</th><th>Imposta</th></tr></thead><tbody>${rtRows}</tbody></table>
+              <table><thead><tr><th>Account</th><th>Broker</th><th>Valuta</th><th>Profitti</th><th>Perdite</th><th>Netto</th><th>Imposta</th></tr></thead><tbody>${rtRows}</tbody></table>${NOTA_IMPOSTA_CONTO}
             </div>
             <div class="info"><strong>📝 Istruzioni RT:</strong><ul style="margin-top:8px;margin-left:20px"><li>Compilare il <strong>Quadro RT</strong> del Modello Redditi PF</li><li>Plusvalenze da broker esteri: imposta sostitutiva 26%</li><li>Minusvalenze compensabili nei 4 anni successivi</li></ul>${fxMethodNote(year)}${notaAnnoInCorso(year)}${verificaNote()}${noteControparti()}</div>
           ${notaProvvigioni(year)}
@@ -3207,12 +3292,12 @@
           rwAccounts += `<div style="background:#f0fdf4;border:2px solid #22c55e;border-radius:12px;padding:20px;margin-bottom:16px">
             <h3 style="color:#16a34a;margin-bottom:12px">Account #${i+1}: ${a.accountNumber}</h3>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:14px">
-              <div><strong>Broker:</strong> ${brokerLabel}${legalEntity}</div><div><strong>Paese:</strong> ${a.countryInfo.name} (Codice: ${a.countryInfo.code})</div>
+              <div><strong>Broker:</strong> ${brokerLabel}${legalEntity}</div><div><strong>Paese:</strong> ${a.countryInfo.name} (codice ${a.countryInfo.code}, col. 4)</div>
               <div><strong>Valuta:</strong> ${a.currency}</div><div><strong>Giorni:</strong> ${a.giorni}</div>
-              <div><strong>Valore Iniziale:</strong> € ${a.valoreInizialeEUR.toFixed(2)}</div><div><strong>Valore Finale:</strong> € ${a.valoreFinaleEUR.toFixed(2)}</div>
+              <div><strong>Valore iniziale (col. 7):</strong> € ${a.rwInizialeEUR.toFixed(2)}</div><div><strong>Valore finale (col. 8):</strong> € ${a.rwFinaleEUR.toFixed(2)}</div>
               ${movNote}
             </div>${bonusNote}${blNote}
-            <div style="margin-top:16px;padding-top:12px;border-top:1px solid #bbf7d0;text-align:right"><span style="font-size:18px;font-weight:700;color:#ca8a04">IVAFE: € ${a.ivafe.toFixed(2)}</span><div style="font-size:11px;color:#666;">aliquota ${((a.aliquotaIvafe || 0.002) * 1000).toFixed(0)} per mille${(a.aliquotaIvafe === 0.004) ? ' (paese a fiscalità privilegiata)' : ''} · ${a.giorni} giorni su 365</div></div>
+            <div style="margin-top:16px;padding-top:12px;border-top:1px solid #bbf7d0;text-align:right"><span style="font-size:18px;font-weight:700;color:#ca8a04">IVAFE: € ${a.ivafe.toFixed(2)}</span><div style="font-size:11px;color:#666;">aliquota ${((a.aliquotaIvafe || 0.002) * 1000).toFixed(0)} per mille${(a.aliquotaIvafe === 0.004) ? ' (paese a fiscalità privilegiata)' : ''} · ${a.giorni} giorni su ${giorniAnno(year)}</div></div>
           </div>`;
         });
         
@@ -3220,8 +3305,8 @@
           <div class="quadro-page page-break">
             <div class="header-rw"><h1>🌍 QUADRO RW — MONITORAGGIO FISCALE</h1><div class="sub">Anno d'imposta ${year}</div></div>
             <div style="margin-bottom:32px"><h2 style="font-size:16px;color:#16a34a;text-transform:uppercase;letter-spacing:1px;margin-bottom:16px">📑 Dettaglio Conti Esteri</h2>${rwAccounts}</div>
-            <div class="hl-rw"><div class="label">TOTALE IVAFE ${year}</div><div class="value">€ ${d.totals.ivafe.toFixed(2)}</div></div>
-            <div class="info-rw"><strong>📝 Istruzioni Quadro RW:</strong><ul style="margin-top:8px;margin-left:20px"><li><strong>Codice individuazione bene (colonna 3):</strong> <span style="color:#b45309;">da confermare</span>. Le fonti divergono fra <strong>20</strong> (dossier titoli / conto trading presso intermediario estero) e <strong>14</strong> (altre attivit&agrave; estere di natura finanziaria, categoria residuale). Non &egrave; un dato che questo documento possa stabilire: va preso dalle istruzioni ufficiali del modello dell'anno d'imposta. Gli altri dati del rigo (Stato, valore, giorni, aliquota) sono quelli riportati qui sopra.</li><li><strong>IVAFE:</strong> 2 per mille sul valore proporzionato ai giorni di detenzione, elevata a <strong>4 per mille dal 2024</strong> per i prodotti finanziari detenuti negli Stati del DM 4/5/1999 (Legge di Bilancio 2024). L'aliquota applicata a ciascun conto è indicata sotto il relativo importo.</li><li><strong>Obbligo monitoraggio:</strong> indipendentemente dall'importo per conti su broker esteri</li><li><strong>Compilare:</strong> Un rigo per ogni conto/broker estero</li></ul>${fxMethodNote(year)}${notaAnnoInCorso(year)}${verificaNote()}${noteControparti()}</div>
+            <div class="hl-rw"><div class="label">TOTALE IVAFE ${year}</div><div class="value">€ ${d.totals.ivafe.toFixed(2)}</div>${notaIvafe(d.totals) ? `<div class="label">${notaIvafe(d.totals)}</div>` : ''}</div>
+            <div class="info-rw"><strong>📝 Istruzioni Quadro RW:</strong><ul style="margin-top:8px;margin-left:20px"><li><strong>Codice individuazione bene (colonna 3):</strong> <span style="color:#b45309;">da confermare</span>. La tabella delle istruzioni Redditi PF 2026 non nomina i conti CFD: la voce pi&ugrave; vicina &egrave; <strong>9</strong> (contratti derivati e altri rapporti finanziari conclusi al di fuori del territorio dello Stato); alternative <strong>20</strong> (conto deposito titoli all'estero) e <strong>1</strong> (conti correnti e depositi esteri). La scelta &egrave; del consulente.</li><li><strong>Colonna 21:</strong> da barrare per i conti segnati come paese a fiscalit&agrave; privilegiata.</li><li><strong>IVAFE:</strong> 2 per mille sul valore finale (colonna 8), in proporzione ai giorni di detenzione, elevata a <strong>4 per mille dal 2024</strong> per i prodotti finanziari detenuti negli Stati del DM 4/5/1999 (Legge di Bilancio 2024). L'aliquota applicata a ciascun conto è indicata sotto il relativo importo.</li><li><strong>Versamento:</strong> codice tributo 4043; se il totale non supera 12 euro non si versa</li><li><strong>Obbligo monitoraggio:</strong> indipendentemente dall'importo per conti su broker esteri</li><li><strong>Compilare:</strong> Un rigo per ogni conto; i conti con stesso codice bene e stesso Stato si possono accorpare conservando il prospetto</li></ul>${fxMethodNote(year)}${notaAnnoInCorso(year)}${verificaNote()}${noteControparti()}</div>
           </div>
         `;
       });
@@ -3255,14 +3340,14 @@
 
       // elenco conti dell'ultimo anno: e' la fotografia che serve per il quadro RW
       const ultimo = years[years.length - 1];
-      const conti = Object.values(yearlyData[ultimo].accounts).sort((a, b) => b.valoreFinaleEUR - a.valoreFinaleEUR).map(a => {
+      const conti = Object.values(yearlyData[ultimo].accounts).sort((a, b) => b.rwFinaleEUR - a.rwFinaleEUR).map(a => {
         const bl = inBlackList(a.countryInfo, ultimo);
         return `<tr${bl ? ' style="background:#fef2f2"' : ''}>
           <td>${a.accountNumber}</td>
           <td>${a.displayCompany || a.company}${a.company && a.displayCompany !== a.company ? `<br><span style="font-size:9px;color:#666">${a.company}</span>` : ''}</td>
           <td>${a.countryInfo.name} (${a.countryInfo.code})${bl ? ' <strong style="color:#b91c1c">BL</strong>' : ''}</td>
           <td>${a.currency}</td>
-          <td style="text-align:right">€ ${a.valoreFinaleEUR.toFixed(2)}</td>
+          <td style="text-align:right">€ ${a.rwFinaleEUR.toFixed(2)}</td>
           <td style="text-align:right">${a.giorni}</td>
           <td style="text-align:right">${((a.aliquotaIvafe || 0.002) * 1000).toFixed(0)}‰</td>
           <td style="text-align:right">€ ${a.ivafe.toFixed(2)}</td>
@@ -3303,14 +3388,14 @@
           <h2>📊 Importi per anno d'imposta</h2>
           <table>
             <thead><tr>
-              <th>Anno</th><th>RT21 corrispettivi</th><th>RT22 costi</th><th>RT23 plusvalenza</th>
+              <th>Anno</th><th>Differenziali positivi</th><th>Differenziali negativi</th><th>Plusvalenza netta</th>
               <th>Imposta 26%</th><th>Giacenza al 31/12</th><th>IVAFE</th>
             </tr></thead>
             <tbody>${righeAnni}</tbody>
           </table>
           <p style="font-size:11px;color:#555;margin-top:8px;">
-            RT21 è la somma dei differenziali positivi, RT22 la somma dei differenziali negativi:
-            RT21 − RT22 = RT23. Ogni risultato è al netto di commissioni e swap addebitati sulla posizione.
+            Righi: ${years.map(y => `<strong>${y}</strong> → ${righiRT(y).pos}, ${righiRT(y).neg}, ${righiRT(y).netto}`).join('; ')}.
+            Ogni risultato è al netto di commissioni e swap addebitati sulla posizione.
           </p>
         </div>
 
@@ -3333,10 +3418,12 @@
         <div class="info" style="background:#fffbeb;border-left-color:#d97706">
           <strong>⚖️ Scelte applicate, da confermare</strong>
           <ul style="margin-top:8px;margin-left:20px">
-            <li><strong>Base IVAFE:</strong> media fra valore iniziale e valore finale del periodo di detenzione,
-                proporzionata ai giorni. Se si preferisce il solo valore di fine periodo, l'importo va ricalcolato.</li>
+            <li><strong>Base IVAFE:</strong> valore al 31 dicembre o al termine della detenzione (colonna 8), in proporzione
+                ai giorni. Per i conti svuotati in corso d'anno si usa, per prudenza, il saldo prima dell'ultima uscita.
+                Se il totale dell'anno non supera 12 euro non si versa.</li>
             <li><strong>Quadro RT:</strong> corrispettivi e costi esposti come somma dei differenziali rispettivamente
-                positivi e negativi delle posizioni chiuse.</li>
+                positivi e negativi delle posizioni chiuse. Dal 2024 i negativi sono proposti in RT11 colonna 2:
+                la collocazione va confermata dal consulente, il risultato netto non cambia.</li>
             <li><strong>Conversione valutaria:</strong> cambio di riferimento BCE del giorno di chiusura di ciascuna posizione;
                 per i giorni non quotati l'ultima rilevazione precedente. Saldi convertiti al cambio della rispettiva
                 data di riferimento.</li>
@@ -3594,7 +3681,7 @@
           const rl = a.yearRateLabel || '';
           const isBlackListYear = inBlackList(a.countryInfo, year);
           const brokerLabel = a.displayCompany || a.company;
-          csv += `${year},${a.accountNumber},"${brokerLabel}","${a.company}","${a.countryInfo.name}",${a.countryInfo.code},${isBlackListYear ? 'SI' : 'NO'},${a.currency},${a.trades},${a.grossProfitEUR.toFixed(2)},${Math.abs(a.grossLossEUR).toFixed(2)},${a.netProfitEUR.toFixed(2)},${imp},${a.valoreInizialeEUR.toFixed(2)},${a.valoreFinaleEUR.toFixed(2)},${a.giorni},${a.ivafe.toFixed(2)},${(a.yearDepositsEUR||0).toFixed(2)},${(a.yearWithdrawalsEUR||0).toFixed(2)},${(a.yearInternalInEUR||0).toFixed(2)},${(a.yearInternalOutEUR||0).toFixed(2)},"${rl}"\n`;
+          csv += `${year},${a.accountNumber},"${brokerLabel}","${a.company}","${a.countryInfo.name}",${a.countryInfo.code},${isBlackListYear ? 'SI' : 'NO'},${a.currency},${a.trades},${a.grossProfitEUR.toFixed(2)},${Math.abs(a.grossLossEUR).toFixed(2)},${a.netProfitEUR.toFixed(2)},${imp},${a.rwInizialeEUR.toFixed(2)},${a.rwFinaleEUR.toFixed(2)},${a.giorni},${a.ivafe.toFixed(2)},${(a.yearDepositsEUR||0).toFixed(2)},${(a.yearWithdrawalsEUR||0).toFixed(2)},${(a.yearInternalInEUR||0).toFixed(2)},${(a.yearInternalOutEUR||0).toFixed(2)},"${rl}"\n`;
         });
       });
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
