@@ -445,20 +445,14 @@
       'international capital markets': { code: '007', name: 'Australia', displayName: 'IC Markets (AU)', blackList: false },
       'ic markets': { code: '007', name: 'Australia', displayName: 'IC Markets (AU)', blackList: false, generico: true },
       'icmarkets': { code: '007', name: 'Australia', displayName: 'IC Markets (AU)', blackList: false, generico: true },
-      // Vantage — distinguere entità: International (Cayman) vs Global Prime (UK) vs altre
-      // Idem per le Cayman: "Isole Cayman (The Cayman Islands)" nello stesso elenco.
-      'vantage international': { code: '211', name: 'Cayman Islands', displayName: 'Vantage (Cayman)', blackList: true },
-      'vantage global prime': { code: '007', name: 'Australia', displayName: 'Vantage Global Prime (AU)', blackList: false },
-      // Vantage Global Limited: licenza VFSC, Port Vila (dalle loro e-mail, dic 2026).
-      // Vanuatu e' nell'elenco del DM 4/5/1999.
+      // Vantage: il nome nell'intestazione del report NON e' la societa' del contratto, indica
+      // il server (risposta scritta di Vantage del 25/12/2026). Societa' vera: Vantage Global
+      // Limited, licenza VFSC 700271, Vanuatu, nell'elenco del DM 4/5/1999. Vedi societaVera().
+      // Restano a parte le due Global Prime (Australia e Regno Unito), che sono altre societa'.
       'vantage global limited': { code: '121', name: 'Vanuatu', displayName: 'Vantage Global Limited (Vanuatu)', blackList: true },
       'vantage global prime llp': { code: '031', name: 'Regno Unito', displayName: 'Vantage Global Prime LLP (UK)', blackList: false },
-      'vantage global': { code: '121', name: 'Vanuatu', displayName: 'Vantage Global', blackList: true, generico: true },
-      'vantage markets (pty)': { code: '078', name: 'Sudafrica', displayName: 'Vantage Markets (Pty) Ltd', blackList: false },
-      'vantage markets pty': { code: '078', name: 'Sudafrica', displayName: 'Vantage Markets (Pty) Ltd', blackList: false },
-      // Regola generica: si applica quando l'entita' giuridica non e' riconosciuta.
-      // Il paese che ne esce e' un'ipotesi, non un dato: viene segnalato nella verifica.
-      'vantage': { code: '211', name: 'Cayman Islands', displayName: 'Vantage', blackList: true, generico: true },
+      'vantage global prime': { code: '007', name: 'Australia', displayName: 'Vantage Global Prime (AU)', blackList: false },
+      'vantage': { code: '121', name: 'Vanuatu', displayName: 'Vantage Global Limited (Vanuatu)', blackList: true },
       // AxiCorp — Pty Ltd = Australia, AxiCorp Limited = UK
       'axicorp financial services pty': { code: '007', name: 'Australia', displayName: 'AxiCorp (AU)', blackList: false },
       'axicorp limited': { code: '031', name: 'Regno Unito', displayName: 'Axi (UK)', blackList: false },
@@ -495,8 +489,13 @@
       'default': { code: '101', name: 'Cipro', displayName: 'Broker estero', blackList: false, generico: true }
     };
     
+    // Societa' del contratto, quando il report ne scrive un'altra (vedi Vantage qui sopra).
+    function societaVera(company) {
+      return /vantage/i.test(company || '') && !/global prime/i.test(company) ? 'Vantage Global Limited' : company;
+    }
+
     // Societa' (e in seconda battuta server) -> paese. Vince la chiave piu' lunga:
-    // "vantage international" prima di "vantage".
+    // "vantage global prime" prima di "vantage".
     function trovaPaese(company, serverName) {
       const testo = ((company || '') + ' ' + (serverName || '')).toLowerCase();
       const chiave = Object.keys(brokerCountries).filter(k => k !== 'default')
@@ -747,6 +746,7 @@
           ...a,
           trades: a.trades.map(t => ({ ...t, date: new Date(t.date) })),
           // Il paese si ricalcola sempre: quello salvato puo' avere codici vecchi.
+          ...(societaVera(a.company) !== a.company ? { company: societaVera(a.company), displayCompany: trovaPaese(societaVera(a.company)).displayName } : {}),
           countryInfo: trovaPaese(a.company, a.serverName),
           balanceTimeline: (a.balanceTimeline || []).map(e => ({ ...e, date: new Date(e.date) })),
           minDate: a.minDate ? new Date(a.minDate) : null,
@@ -1624,6 +1624,7 @@
             // (es. "Raw Trading Ltd" + server "ICMarketsSC" → IC Markets Seychelles)
             const cl = company.toLowerCase();
             const sl = serverName.toLowerCase();
+            company = societaVera(company);
             const countryInfo = trovaPaese(company, serverName);
             
             // Etichetta visualizzata: nome commerciale + entità giuridica (se diverse)
@@ -2655,10 +2656,7 @@
       }
 
       // --- 4quater. Stesso conto, societa' diverse ---
-      // Caso vero sul conto 208xxxxx: l'export di aprile lo dava intestato a
-      // Vantage International Group Limited (Cayman, black list, IVAFE 4 per
-      // mille), quello di agosto a Vantage Markets (Pty) Ltd. Stessi trade,
-      // stessi saldi, ma meta' IVAFE e trattamento sanzionatorio diverso.
+      // Per Vantage i nomi diversi sono solo etichette del server: societaVera() li unifica.
       const duePaesi = [];
       Object.keys(societaViste).forEach(conto => {
         const viste = societaViste[conto];
