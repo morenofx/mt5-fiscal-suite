@@ -152,6 +152,9 @@ per i prodotti finanziari detenuti negli Stati dell'elenco del **DM 4 maggio 199
 elenco determina, sul quadro RW, il raddoppio delle sanzioni in caso di omissione e termini di
 accertamento più lunghi.
 
+**Dalla v8.9**: in «Stato invii» e nelle schede annuali un conto a zero è segnato in verde: RITIRATO, TRASFERITO
+(allo stesso broker) oppure MAI USATO, con la data. Il conto resta comunque nel quadro RW dell'anno in cui era aperto.
+
 **Dalla v8.7** (lette sulle istruzioni ufficiali Redditi PF 2026):
 
 - IVAFE sul **valore finale** (31 dicembre o fine detenzione), non sulla media; se il totale non

@@ -6,7 +6,7 @@
   <title>MT5 Fiscal Analyzer v3 — Quadro RT & RW</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="fx.js?v=2026-12-24a"></script>
+  <script src="fx.js?v=2026-12-26a"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -2269,6 +2269,8 @@
           let badges = '';
           if (isBlackListYear) badges += `<span style="display:inline-block;background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.4);color:#f87171;padding:1px 6px;border-radius:4px;font-size:9px;font-weight:600;margin:2px 2px 0 0;white-space:nowrap;">⚠️ BLACK LIST</span>`;
           if (onlyBalance) badges += `<span style="display:inline-block;background:rgba(245,158,11,0.15);border:1px solid rgba(245,158,11,0.4);color:#fbbf24;padding:1px 6px;border-radius:4px;font-size:9px;font-weight:600;margin:2px 2px 0 0;white-space:nowrap;">📌 SOLO RW</span>`;
+          const svuotato = contoSvuotato(accounts.find(x => String(x.accountNumber) === String(a.accountNumber)) || {});
+          if (svuotato && svuotato.iso.slice(0, 4) === String(year)) badges += `<span style="display:inline-block;background:rgba(34,197,94,0.15);border:1px solid rgba(34,197,94,0.45);color:var(--green);padding:1px 6px;border-radius:4px;font-size:9px;font-weight:600;margin:2px 2px 0 0;white-space:nowrap;">✅ ${svuotato.ritirato ? 'RITIRATO' : (svuotato.trasferito ? 'TRASFERITO' : 'CHIUSO')}, SALDO 0 · ${svuotato.data}</span>`;
           const badgeRow = badges ? `<div style="margin-top:4px;line-height:1;">${badges}</div>` : '';
           
           // Nome broker completo, senza troncamento (il layout span:2 ha spazio sufficiente)
@@ -2944,6 +2946,20 @@
     // Un colpo d'occhio su tutti i conti: quando e' arrivato l'ultimo report,
     // da dove (EA/script che invia da solo o export a mano) e se basta per
     // l'anno da dichiarare. Le regole sono qui, non nella testa di chi guarda.
+    // Conto svuotato: saldo zero e almeno un'uscita di denaro. Dice quando e dove
+    // sono andati i soldi (banca oppure altro conto/portafoglio dello stesso broker).
+    function contoSvuotato(a) {
+      if (Math.abs(a.valoreFinale || 0) >= 0.01 || a.saldoFile === 'MISMATCH') return null;
+      const mov = (a.balanceTimeline || []).filter(e => e.date);
+      if (!mov.length) return null;
+      const ultimo = mov.reduce((m, e) => (e.date > m ? e.date : m), mov[0].date);
+      const uscite = mov.filter(e => (e.isWithdrawal || e.isInternalOut) && e.amount < 0);
+      const u = uscite.reduce((m, e) => (!m || e.date >= m.date ? e : m), null);
+      const q = FX.toISO(ultimo);
+      return { iso: q, data: q.slice(8, 10) + '/' + q.slice(5, 7) + '/' + q.slice(0, 4),
+               ritirato: !!(u && u.isWithdrawal), trasferito: !!(u && !u.isWithdrawal) };
+    }
+
     function statoInvii() {
       const oggi = new Date();
       const anno = oggi.getFullYear();
@@ -2968,8 +2984,16 @@
         else if (vuoto && ultimoMov && FX.toISO(ultimoMov) <= d) {
           esito = 'chiuso';
           const q = FX.toISO(ultimoMov);
-          nota = `svuotato il ${q.slice(8, 10)}/${q.slice(5, 7)}/${q.slice(0, 4)} e mai piu' usato: non serve rimandarlo` +
+          const sv = contoSvuotato(a);
+          const come = sv && sv.ritirato ? 'RITIRATO, SALDO 0' : (sv && sv.trasferito ? 'TRASFERITO, SALDO 0' : 'SALDO 0');
+          nota = `<strong style="color:var(--green);">✅ ${come}</strong> · ${q.slice(8, 10)}/${q.slice(5, 7)}/${q.slice(0, 4)}, non serve rimandarlo` +
+                 (sv && sv.trasferito ? ' · soldi passati a un altro conto o portafoglio dello stesso broker' : '') +
                  (+q.slice(0, 4) >= chiuso ? ` (resta nel quadro RW ${q.slice(0, 4)} per i giorni in cui era aperto)` : '');
+        }
+        // Conto aperto e mai usato: nessun movimento, quindi niente da rimandare.
+        else if (vuoto && !ultimoMov && !(a.trades || []).length) {
+          esito = 'chiuso';
+          nota = `<strong style="color:var(--green);">✅ MAI USATO, SALDO 0</strong> · va rimandato solo se un giorno lo usi`;
         }
         else if (d < inizioAnno) { esito = 'error'; nota = `generato prima della fine del ${chiuso}: manca una parte dell'anno, rimandalo`; }
         else if (dicembre) {
@@ -2999,7 +3023,7 @@
       const vivi = s.length - nC;
       const nAuto = s.filter(x => x.auto).length;
       const pallino = e => e === 'chiuso'
-        ? '<span title="conto chiuso" style="font-size:12px;">💤</span>'
+        ? '<span title="saldo zero" style="font-size:12px;">✅</span>'
         : `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${e === 'ok' ? 'var(--green)' : (e === 'warn' ? 'var(--gold)' : 'var(--red)')};"></span>`;
       let mancanti = null;
       try { mancanti = eseguiVerifiche().find(c => c.titolo === 'Conti collegati di cui manca il report'); } catch (e) {}
@@ -3010,8 +3034,8 @@
       el.innerHTML = `<div class="card-title">📮 Stato invii</div>
         ${testa}
         <div style="font-size:12px;color:var(--text-dim);margin:8px 0 10px;">${s.length} conti · ${nAuto} arrivati dall'EA/script · ${s.length - nAuto} da export a mano</div>
-        ${nC ? `<div class="status" style="background:rgba(148,163,184,0.10);border:1px solid var(--border);color:var(--text-dim);font-size:13px;margin-bottom:10px;">
-          💤 <strong style="color:var(--text);">${nC} ${nC === 1 ? 'conto chiuso' : 'conti chiusi'}</strong>: svuotati e mai piu' usati, il loro report e' definitivo.
+        ${nC ? `<div class="status success" style="font-size:13px;margin-bottom:10px;">
+          ✅ <strong>${nC} ${nC === 1 ? 'conto a saldo zero' : 'conti a saldo zero'}</strong>: svuotati o mai usati, il loro report e' definitivo.
           Non vanno riesportati, nemmeno a gennaio: ${s.filter(x => x.esito === 'chiuso').map(x => `<strong>${x.a.accountNumber}</strong>`).join(', ')}.
           Restano comunque nei quadri RW degli anni in cui erano aperti.</div>` : ''}
         <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">
