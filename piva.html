@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
-<script src="fx.js?v=2026-12-28d"></script>
+<script src="fx.js?v=2026-12-28e"></script>
 <script src="regole.js?v=2026-12-17"></script>
 <style>
   :root {
@@ -266,6 +266,7 @@
       <h2 style="margin-top:0">File dei dati in iCloud</h2>
       <p class="hint" style="margin:0 0 10px">Collega un file nella cartella iCloud PARTITA IVA: l'app lo rilegge a ogni apertura e lo aggiorna da sola a ogni modifica. Così i dati non dipendono dal browser e li ritrovi anche da un altro computer.</p>
       <div id="fileState" class="hint" style="margin:0 0 10px;color:var(--text)"></div>
+      <div id="backupState" class="hint" style="margin:0 0 10px"></div>
       <div class="dl" style="margin-top:0">
         <button class="btn small" id="fileLink">Collega un file esistente</button>
         <button class="btn ghost small" id="fileNew">Crea un file nuovo</button>
@@ -392,7 +393,7 @@ function blank() {
 var S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch (e) { S = blank(); }
 S = Object.assign(blank(), S);
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); render(); FILE.write(); }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); render(); FILE.write(); BACKUP.pianifica(); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
 /* ---------- numeri ---------- */
@@ -1301,6 +1302,25 @@ function datiConDocumenti() {
     return JSON.stringify(Object.assign({}, S, { documenti: vivi }), null, 1);
   }).catch(function () { return JSON.stringify(S, null, 1); });
 }
+/* ---------- copia di sicurezza sul Mac Mini (dal 28/12/2026) ----------
+   Dopo ogni modifica (20 s di calma) il file dati completo va al ponte: POST /piva/backup con la
+   chiave x-piva-key. Il Mini tiene una copia per ora, 30 giorni piu' l'ultima di ogni mese. */
+var BACKUP = (function () {
+  var timer = null, testo = '';
+  function url() { var u = (S.auto && S.auto.url) || ''; return u ? u.replace(/\/piva(\/.*)?$/, '').replace(/\/$/, '') + '/piva/backup' : ''; }
+  function mostra() { var b = document.getElementById('backupState'); if (b) b.textContent = testo || (url() && S.auto.key ? 'Copia sul Mac Mini: alla prossima modifica.' : 'Copia sul Mac Mini: serve il collegamento Etsy/Printify (indirizzo e chiave) in Impostazioni.'); }
+  function invia() {
+    var u = url(); if (!u || !S.auto.key || !S.spese) { mostra(); return Promise.resolve(); }
+    return datiConDocumenti().then(function (dati) {
+      return fetch(u, { method: 'POST', headers: { 'x-piva-key': S.auto.key, 'content-type': 'application/json' }, body: dati, cache: 'no-store' });
+    }).then(function (r) { if (!r.ok) throw new Error('il Mac Mini risponde ' + r.status); return r.json(); }).then(function (j) {
+      testo = '\u2705 Copia sul Mac Mini alle ' + new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) + ' (' + j.copie + (j.copie === 1 ? ' copia, ' : ' copie, ') + j.kb + ' KB).';
+      mostra();
+    }).catch(function (e) { testo = '\u26a0\ufe0f Copia sul Mac Mini non fatta: ' + (e.message || e) + '. Riprovo alla prossima modifica.'; mostra(); });
+  }
+  setTimeout(mostra, 0);
+  return { pianifica: function () { clearTimeout(timer); timer = setTimeout(invia, 20000); }, ora: invia };
+})();
 function separaDocumenti(d) { var m = d.documenti; delete d.documenti; return DOCS.metti(m).catch(function () {}); }
 
 /* ---------- Etsy e Printify in automatico ----------
