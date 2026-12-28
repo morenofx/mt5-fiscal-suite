@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
-<script src="fx.js?v=2026-12-28e"></script>
+<script src="fx.js?v=2026-12-28f"></script>
 <script src="regole.js?v=2026-12-17"></script>
 <style>
   :root {
@@ -243,7 +243,7 @@
   <!-- ======================= SCADENZE ======================= -->
   <section class="panel" id="p-scadenze">
     <h1>Scadenze</h1>
-    <p class="lead">Le date dell'anno scelto. Se una cade di sabato, domenica o in un giorno di festa slitta al primo giorno lavorativo: la data mostrata è già spostata.</p>
+    <p class="lead">Come Fiscozen: in alto quelle da pagare, la prossima per prima; sotto quelle già pagate. Tutti gli anni insieme. Se una data cade di sabato, domenica o in un giorno di festa slitta al primo giorno lavorativo: la data mostrata è già spostata.</p>
     <div class="card" id="listScad"></div>
     <div class="card">
       <h2 style="margin-top:0">Aggiungi una tassa arrivata per posta o email</h2>
@@ -724,9 +724,20 @@ function render() {
     : '<div class="empty">Nessun incasso nel ' + y + '.</div>';
 
   // --- scadenze
-  var L = scadenze(y);
-  document.getElementById('nScad').textContent = L.filter(function (s) { return !pagata(s); }).length || '';
-  document.getElementById('listScad').innerHTML = L.length ? L.map(dueHtml).join('') : '<div class="empty">Nessuna scadenza per il ' + y + '.</div>';
+  // Come Fiscozen: tutte le scadenze di tutti gli anni, da pagare in alto (la prossima prima), pagate sotto (le ultime prima).
+  var oggiS = new Date().toISOString().slice(0, 10), y0 = parseInt((S.regime.inizio || '').slice(0, 4), 10) || y;
+  var yFine = Math.max(y, new Date().getFullYear()) + 1, visti = {}, L = [];
+  for (var yy = Math.min(y0, y); yy <= yFine; yy++) scadenze(yy).forEach(function (s) { var k = dueKey(s); if (!visti[k]) { visti[k] = 1; L.push(s); } });
+  var daP = L.filter(function (s) { return !pagata(s); }).sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
+  var fatte = L.filter(pagata).sort(function (a, b) { return a.data < b.data ? 1 : a.data > b.data ? -1 : 0; });
+  document.getElementById('nScad').textContent = daP.length || '';
+  var totP = r2(daP.reduce(function (t, s) { return t + (s.imp || 0); }, 0)), pross = daP.filter(function (s) { return s.data >= oggiS && s.imp > 0; })[0];
+  var gg = pross ? Math.round((new Date(pross.data) - new Date(oggiS)) / 864e5) : 0;
+  document.getElementById('listScad').innerHTML =
+    '<h2 style="margin-top:0">Da pagare' + (totP ? ' <span class="hint">· totale ' + eur(totP) + '</span>' : '') + '</h2>' +
+    (pross ? '<p class="hint" style="margin:0 0 6px">Prossima da pagare: <strong>' + esc(pross.cosa) + ' · ' + eur(pross.imp) + '</strong> il ' + dIt(pross.data) + (gg === 0 ? ', oggi' : gg === 1 ? ', domani' : ', fra ' + gg + ' giorni') + '.</p>' : '') +
+    (daP.length ? daP.map(dueHtml).join('') : '<div class="empty">Niente da pagare.</div>') +
+    (fatte.length ? '<details style="margin-top:14px"><summary><strong>Pagate e fatte (' + fatte.length + ')</strong></summary>' + fatte.map(dueHtml).join('') + '</details>' : '');
 
   // --- impostazioni
   document.getElementById('listAteco').innerHTML = S.ateco.length ? '<table><tr><th>Codice</th><th>Descrizione</th><th class="num">Coeff.</th><th></th></tr>' +
