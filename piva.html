@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
-<script src="fx.js?v=2026-12-28f"></script>
+<script src="fx.js?v=2026-12-28g"></script>
 <script src="regole.js?v=2026-12-17"></script>
 <style>
   :root {
@@ -555,6 +555,14 @@ function scadenze(y) {
   }
   // Dopo la chiusura: l'anno dopo restano solo saldo e dichiarazione dell'ultimo anno, niente acconti ne' diritto camerale.
   var chiusY = S.regime.chiusura ? +S.regime.chiusura.slice(0, 4) : null;
+  // Esonero INPS: va confermato ogni anno. Finche' non lo confermi Fiscozen mostra le 4 rate dei minimi
+  // (fisso artigiani / 4); qui uguale, segnate "sospese", e spariscono col bottone "Esonero confermato".
+  if (S.regime.cassa === 'esonero' && inizioY && y > inizioY && !(chiusY && y > chiusY) && (S.regime.esoneroAnni || []).indexOf(y) < 0) {
+    var rataE = r2(inpsAnno(y).fisso / 4), notaE = 'Esonero ' + y + ' da confermare: Fiscozen la mostra finché non confermi che lavori ancora da dipendente, poi sparisce';
+    [[y + '-05-16', 1], [y + '-08-20', 2], [y + '-11-16', 3], [(y + 1) + '-02-16', 4]].forEach(function (r) {
+      add(r[0], 'INPS: ' + r[1] + 'ª rata contributi fissi ' + y, notaE, rataE); L[L.length - 1].sospesa = y;
+    });
+  }
   if ((!inizioY || y > inizioY) && !(chiusY && y > chiusY + 1)) {
     var cPrev2 = calcolo(y - 2);
     var accPrev = (inizioY && y - 1 <= inizioY) || cPrev2.imposta <= ACC_MIN ? 0 : cPrev2.imposta;   // acconti gia' versati per l'anno prima
@@ -659,7 +667,7 @@ function render() {
     '<table><tr><th>Attività</th><th class="num">Incassi</th><th class="num">Coeff.</th><th class="num">Reddito</th></tr>' +
     c.righe.map(function (r) { return '<tr><td>' + atecoTag(r.codice) + '<br><small style="color:var(--muted)">' + esc(r.descr) + '</small></td><td class="num">' + eur(r.ricavi) + '</td><td class="num">' + r.coeff + '%</td><td class="num">' + eur(r.reddito) + '</td></tr>'; }).join('') +
     '</table>' : '<div class="empty">Nessuna vendita nel ' + y + '.</div>';
-  var sc = scadenze(y).concat(scadenze(y + 1)).filter(function (s) { return !pagata(s) && (s.data >= oggi || s.imp); }).slice(0, 4);
+  var sc = scadenze(y).concat(scadenze(y + 1)).filter(function (s) { return !pagata(s) && !s.sospesa && (s.data >= oggi || s.imp); }).slice(0, 4);
   document.getElementById('nextDue').innerHTML = sc.length ? sc.map(dueHtml).join('') : '<div class="empty">Nessuna scadenza in arrivo.</div>';
 
   // --- vendite
@@ -728,15 +736,28 @@ function render() {
   var oggiS = new Date().toISOString().slice(0, 10), y0 = parseInt((S.regime.inizio || '').slice(0, 4), 10) || y;
   var yFine = Math.max(y, new Date().getFullYear()) + 1, visti = {}, L = [];
   for (var yy = Math.min(y0, y); yy <= yFine; yy++) scadenze(yy).forEach(function (s) { var k = dueKey(s); if (!visti[k]) { visti[k] = 1; L.push(s); } });
-  var daP = L.filter(function (s) { return !pagata(s); }).sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
-  var fatte = L.filter(pagata).sort(function (a, b) { return a.data < b.data ? 1 : a.data > b.data ? -1 : 0; });
+  // Gruppi di Fiscozen: "da pagare" = F24 pronto (Fiscozen lo prepara ~2-3 settimane prima: qui 30 giorni,
+  // o scadenza gia' passata), "future" = le altre, "pagate". Dichiarazione e autofatture non sono pagamenti.
+  var asc = function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; };
+  var fra30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  var nonPag = function (s) { return /^Dichiarazione|^Autofattura/.test(s.cosa); };
+  var aperte = L.filter(function (s) { return !pagata(s); }).sort(asc);
+  var daP = aperte.filter(function (s) { return !nonPag(s) && !s.sospesa && s.data <= fra30; });
+  var fut = aperte.filter(function (s) { return !nonPag(s) && (s.sospesa || s.data > fra30); });
+  var daFare = aperte.filter(nonPag);
+  var fatte = L.filter(pagata).sort(function (a, b) { return -asc(a, b); });
+  var somma = function (l) { return r2(l.reduce(function (t, s) { return t + (s.imp || 0); }, 0)); };
   document.getElementById('nScad').textContent = daP.length || '';
-  var totP = r2(daP.reduce(function (t, s) { return t + (s.imp || 0); }, 0)), pross = daP.filter(function (s) { return s.data >= oggiS && s.imp > 0; })[0];
+  var totF = somma(fut.filter(function (s) { return !s.sospesa; })), totS = somma(fut.filter(function (s) { return s.sospesa; }));
+  var pross = aperte.filter(function (s) { return !nonPag(s) && !s.sospesa && s.data >= oggiS && s.imp > 0; })[0];
   var gg = pross ? Math.round((new Date(pross.data) - new Date(oggiS)) / 864e5) : 0;
   document.getElementById('listScad').innerHTML =
-    '<h2 style="margin-top:0">Da pagare' + (totP ? ' <span class="hint">· totale ' + eur(totP) + '</span>' : '') + '</h2>' +
-    (pross ? '<p class="hint" style="margin:0 0 6px">Prossima da pagare: <strong>' + esc(pross.cosa) + ' · ' + eur(pross.imp) + '</strong> il ' + dIt(pross.data) + (gg === 0 ? ', oggi' : gg === 1 ? ', domani' : ', fra ' + gg + ' giorni') + '.</p>' : '') +
-    (daP.length ? daP.map(dueHtml).join('') : '<div class="empty">Niente da pagare.</div>') +
+    (pross ? '<p class="hint" style="margin:0 0 10px">Prossima da pagare: <strong>' + esc(pross.cosa) + ' · ' + eur(pross.imp) + '</strong> il ' + dIt(pross.data) + (gg === 0 ? ', oggi' : gg === 1 ? ', domani' : ', fra ' + gg + ' giorni') + '.</p>' : '') +
+    '<h2 style="margin-top:0">Da pagare' + (somma(daP) ? ' <span class="hint">· ' + eur(somma(daP)) + '</span>' : '') + '</h2>' +
+    (daP.length ? daP.map(dueHtml).join('') : '<div class="empty">Non hai tasse da pagare adesso.</div>') +
+    '<h2>Future' + (totF ? ' <span class="hint">· ' + eur(totF) + (totS ? ' + ' + eur(totS) + ' INPS se non confermi l\'esonero' : '') + '</span>' : '') + '</h2>' +
+    (fut.length ? fut.map(dueHtml).join('') : '<div class="empty">Nessuna tassa futura.</div>') +
+    (daFare.length ? '<h2>Da fare (non sono pagamenti)</h2>' + daFare.map(dueHtml).join('') : '') +
     (fatte.length ? '<details style="margin-top:14px"><summary><strong>Pagate e fatte (' + fatte.length + ')</strong></summary>' + fatte.map(dueHtml).join('') + '</details>' : '');
 
   // --- impostazioni
@@ -781,6 +802,7 @@ function dueHtml(s) {
     : (s.data < oggi && !s.promemoria ? '<span class="tag" style="color:var(--red);border-color:rgba(239,68,68,.4)">da verificare</span> ' : '') +
       '<button class="btn ghost small" data-pay="' + esc(dueKey(s)) + '" data-imp="' + (s.imp != null ? s.imp : '') + '">' + (/^Dichiarazione|^Autofattura/.test(s.cosa) ? 'Segna fatta' : 'Segna pagato') + '</button>';
   if (f24Righe(s).length) stato += ' <button class="btn ghost small" data-f24="' + s.data + '" title="Modulo F24 compilato per questa data">📄 F24</button>';
+  if (s.sospesa && !pg) stato = '<span class="tag ask">esonero da confermare</span> <button class="btn ghost small" data-esonero="' + s.sospesa + '">Esonero ' + s.sospesa + ' confermato</button>';
   if (s.extraId) stato += ' <button class="btn del" data-delextra="' + s.extraId + '" title="Elimina">×</button>';
   return '<div class="due"><div class="d">' + dIt(s.data) + '</div><div class="w">' + esc(s.cosa) + '<small>' + esc(s.dett) + '</small><div style="margin-top:6px">' + stato + '</div></div><div class="num">' + (s.imp != null ? eur(s.imp) : '') + '</div></div>';
 }
@@ -1008,6 +1030,12 @@ document.getElementById('pdfPrintify').addEventListener('change', function (e) {
   z.addEventListener('dragleave', function () { z.style.borderColor = ''; });
   z.addEventListener('drop', function (e) { e.preventDefault(); z.style.borderColor = ''; var fs = Array.prototype.filter.call(e.dataTransfer.files, function (f) { return /pdf$/i.test(f.name) || f.type === 'application/pdf'; }); if (fs.length) mostraEsitoPrintify(caricaFatturePrintify(fs)); });
 })();
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('[data-esonero]'); if (!b) return;
+  var y = +b.dataset.esonero; S.regime.esoneroAnni = S.regime.esoneroAnni || [];
+  if (S.regime.esoneroAnni.indexOf(y) < 0) S.regime.esoneroAnni.push(y);
+  save();
+});
 var docTarget = null, speseEdit = null;
 document.addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('[data-spesaedit],[data-spesasave]');
