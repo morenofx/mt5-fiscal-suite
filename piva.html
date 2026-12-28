@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
-<script src="fx.js?v=2026-12-28a"></script>
+<script src="fx.js?v=2026-12-28b"></script>
 <script src="regole.js?v=2026-12-17"></script>
 <style>
   :root {
@@ -480,6 +480,9 @@ function ricezione(s) { return s.ricezione || s.data; }
 // IVA reverse charge di una spesa: quella scritta (es. dall'autofattura) se c'e', altrimenti 22%.
 function ivaOf(s) {
   if (rcOf(s) !== 'rc') return 0;
+  // Fattura in dollari: Fiscozen scorpora l'IVA dal totale dell'autofattura (x 22/122) e arrotonda
+  // solo il totale del trimestre, non la singola fattura.
+  if (s.afTot && s.valuta !== 'EUR') return +s.afTot * IVA_RC / (1 + IVA_RC);
   if (s.iva != null && s.iva !== '') return +s.iva;
   var e = spesaEur(s).eur; return e == null ? null : r2(e * IVA_RC);
 }
@@ -493,14 +496,17 @@ function calcolo(y) {
   });
   var ricavi = r2(righe.reduce(function (t, r) { return t + r.ricavi; }, 0));
   var lordo = r2(righe.reduce(function (t, r) { return t + r.reddito; }, 0));
+  // Come Fiscozen: il reddito di ogni attivita' NON si arrotonda prima di sommare, si arrotonda solo
+  // l'imposta (arrotondando prima poteva venire 1 centesimo in piu').
+  var lordoEsatto = Object.keys(perA).reduce(function (t, c) { var a = atecoOf(c); return t + perA[c] * (a ? a.coeff : 0) / 100; }, 0);
   var versati = S.versati[y] || 0;
-  var netto = Math.max(0, r2(lordo - versati));
+  var netto = Math.max(0, r2(lordo - versati)), nettoEsatto = Math.max(0, lordoEsatto - versati);
   // Il 5% dura 5 anni dall'apertura: se la data di fine non e' stata scritta
   // la calcola l'app, invece di tenere il 5% per sempre.
   var fine5 = parseInt(S.regime.fine5, 10);
   if (!fine5 && S.regime.inizio) fine5 = +S.regime.inizio.slice(0, 4) + (RF.anniStartUp || 5) - 1;
   var aliq = (S.regime.aliquota == 5 && (!fine5 || y <= fine5)) ? 5 : 15;
-  var imposta = r2(netto * aliq / 100);
+  var imposta = r2(nettoEsatto * aliq / 100);
   // INPS di competenza dell'anno
   var I = inpsAnno(y), mesi = mesiAttivi(y), inps = {};
   var rid = S.regime.rid35 === 'si' ? 0.65 : 1;
