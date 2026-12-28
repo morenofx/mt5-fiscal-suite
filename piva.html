@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
-<script src="fx.js?v=2026-12-28g"></script>
+<script src="fx.js?v=2026-12-28h"></script>
 <script src="regole.js?v=2026-12-17"></script>
 <style>
   :root {
@@ -243,8 +243,12 @@
   <!-- ======================= SCADENZE ======================= -->
   <section class="panel" id="p-scadenze">
     <h1>Scadenze</h1>
-    <p class="lead">Come Fiscozen: in alto quelle da pagare, la prossima per prima; sotto quelle già pagate. Tutti gli anni insieme. Se una data cade di sabato, domenica o in un giorno di festa slitta al primo giorno lavorativo: la data mostrata è già spostata.</p>
-    <div class="card" id="listScad"></div>
+    <p class="lead">Come Fiscozen: scegli con «Mostra» le tasse da pagare (F24 entro 30 giorni), quelle future o quelle pagate. Tutti gli anni insieme. Se una data cade di sabato, domenica o in un giorno di festa slitta al primo giorno lavorativo: la data mostrata è già spostata.</p>
+    <div class="card">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><label for="filtroScad" style="margin:0">Mostra</label>
+        <select id="filtroScad" style="max-width:240px"><option value="da">Tasse da pagare</option><option value="fut">Tasse future</option><option value="pag">Tasse pagate</option></select></div>
+      <div id="listScad"></div>
+    </div>
     <div class="card">
       <h2 style="margin-top:0">Aggiungi una tassa arrivata per posta o email</h2>
       <form class="row" id="fExtra">
@@ -751,14 +755,20 @@ function render() {
   var totF = somma(fut.filter(function (s) { return !s.sospesa; })), totS = somma(fut.filter(function (s) { return s.sospesa; }));
   var pross = aperte.filter(function (s) { return !nonPag(s) && !s.sospesa && s.data >= oggiS && s.imp > 0; })[0];
   var gg = pross ? Math.round((new Date(pross.data) - new Date(oggiS)) / 864e5) : 0;
-  document.getElementById('listScad').innerHTML =
-    (pross ? '<p class="hint" style="margin:0 0 10px">Prossima da pagare: <strong>' + esc(pross.cosa) + ' · ' + eur(pross.imp) + '</strong> il ' + dIt(pross.data) + (gg === 0 ? ', oggi' : gg === 1 ? ', domani' : ', fra ' + gg + ' giorni') + '.</p>' : '') +
-    '<h2 style="margin-top:0">Da pagare' + (somma(daP) ? ' <span class="hint">· ' + eur(somma(daP)) + '</span>' : '') + '</h2>' +
-    (daP.length ? daP.map(dueHtml).join('') : '<div class="empty">Non hai tasse da pagare adesso.</div>') +
-    '<h2>Future' + (totF ? ' <span class="hint">· ' + eur(totF) + (totS ? ' + ' + eur(totS) + ' INPS se non confermi l\'esonero' : '') + '</span>' : '') + '</h2>' +
-    (fut.length ? fut.map(dueHtml).join('') : '<div class="empty">Nessuna tassa futura.</div>') +
-    (daFare.length ? '<h2>Da fare (non sono pagamenti)</h2>' + daFare.map(dueHtml).join('') : '') +
-    (fatte.length ? '<details style="margin-top:14px"><summary><strong>Pagate e fatte (' + fatte.length + ')</strong></summary>' + fatte.map(dueHtml).join('') + '</details>' : '');
+  // Filtro come Fiscozen: un gruppo alla volta (scelta ricordata in questo browser).
+  var filtro = localStorage.getItem('piva_filtroScad') || 'da', selF = document.getElementById('filtroScad');
+  if (selF) selF.value = filtro;
+  var optN = { da: daP.length, fut: fut.length, pag: fatte.length };
+  if (selF) [].forEach.call(selF.options, function (o) { o.textContent = { da: 'Tasse da pagare', fut: 'Tasse future', pag: 'Tasse pagate' }[o.value] + ' (' + optN[o.value] + ')'; });
+  var proxHtml = pross ? '<p class="hint" style="margin:0 0 10px">Prossima da pagare: <strong>' + esc(pross.cosa) + ' · ' + eur(pross.imp) + '</strong> il ' + dIt(pross.data) + (gg === 0 ? ', oggi' : gg === 1 ? ', domani' : ', fra ' + gg + ' giorni') + '.</p>' : '';
+  document.getElementById('listScad').innerHTML = filtro === 'fut'
+    ? (totF ? '<p class="hint" style="margin:0 0 6px">Totale ' + eur(totF) + (totS ? ' + ' + eur(totS) + ' INPS se non confermi l\'esonero' : '') + '</p>' : '') +
+      (fut.length ? fut.map(dueHtml).join('') : '<div class="empty">Nessuna tassa futura.</div>') +
+      (daFare.length ? '<h2>Da fare (non sono pagamenti)</h2>' + daFare.map(dueHtml).join('') : '')
+    : filtro === 'pag'
+    ? (fatte.length ? fatte.map(dueHtml).join('') : '<div class="empty">Nessuna tassa pagata.</div>')
+    : (daP.length ? (somma(daP) ? '<p class="hint" style="margin:0 0 6px">Totale ' + eur(somma(daP)) + '</p>' : '') + daP.map(dueHtml).join('')
+                  : '<div class="empty">Non hai tasse da pagare.</div>' + proxHtml.replace('margin:0 0 10px', 'margin:8px 0 0'));
 
   // --- impostazioni
   document.getElementById('listAteco').innerHTML = S.ateco.length ? '<table><tr><th>Codice</th><th>Descrizione</th><th class="num">Coeff.</th><th></th></tr>' +
@@ -1036,6 +1046,7 @@ document.addEventListener('click', function (e) {
   if (S.regime.esoneroAnni.indexOf(y) < 0) S.regime.esoneroAnni.push(y);
   save();
 });
+document.getElementById('filtroScad').addEventListener('change', function (e) { localStorage.setItem('piva_filtroScad', e.target.value); render(); });
 var docTarget = null, speseEdit = null;
 document.addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('[data-spesaedit],[data-spesasave]');
