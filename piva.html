@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Partita IVA forfettaria — MT5 Fiscal Suite</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
-<script src="fx.js?v=2026-12-28b"></script>
+<script src="fx.js?v=2026-12-28c"></script>
 <script src="regole.js?v=2026-12-17"></script>
 <style>
   :root {
@@ -212,7 +212,8 @@
       <h2 style="margin-top:0">Fatture Printify (PDF)</h2>
       <p class="hint" style="margin:0 0 10px">Trascina qui le fatture scaricate da Printify, anche tante insieme, oppure sceglile. Entrano solo quelle intestate alla tua partita IVA, in euro, con il PDF allegato; le altre vengono scartate. Quelle già registrate non si duplicano.</p>
       <input type="file" id="pdfPrintify" accept="application/pdf" multiple>
-      <div style="margin-top:10px"><button class="btn ghost small" type="button" id="collegaCartella">📁 Collega la cartella iCloud delle fatture</button> <span id="statoCartella" class="hint"></span></div>
+      <div style="margin-top:10px"><button class="btn small" type="button" id="aggiornaSpese">🔄 Aggiorna adesso</button> <button class="btn ghost small" type="button" id="collegaCartella">📁 Collega la cartella iCloud delle fatture</button> <span id="statoCartella" class="hint"></span></div>
+      <div class="hint" style="margin-top:6px">Si aggiorna da solo ogni ora, e quando torni sulla pagina: Etsy, Printify e le fatture nuove della cartella. <span id="ultimoAgg"></span></div>
       <div id="esitoPrintify" class="hint" style="margin-top:10px;color:var(--text)"></div>
     </div>
     <div class="grid" id="speseTiles" style="margin-bottom:14px"></div>
@@ -959,7 +960,11 @@ function esitoRigaMsg(html) {
 }
 document.addEventListener('click', function (e) {
   if (!e.target.closest || !e.target.closest('a[data-leggicartella]')) return;
-  e.preventDefault(); leggiCartellaPrintify(true);
+  e.preventDefault(); aggiornaTutto(true);
+});
+document.addEventListener('click', function (e) {
+  if (!e.target.closest || !e.target.closest('a[data-collega]')) return;
+  e.preventDefault(); document.getElementById('collegaCartella').click();
 });
 document.addEventListener('click', function (e) {
   if (!e.target.closest || !e.target.closest('#chiudiEsito')) return;
@@ -1073,7 +1078,23 @@ document.getElementById('fAuto').addEventListener('submit', function (e) {
   S.auto = Object.assign({}, S.auto, { url: f.url.value.trim(), key: f.key.value.trim(), vendite: f.vendite.value, printify: f.printify.value, commissioni: f.commissioni.value });
   save(); AUTO.sync();
 });
-document.getElementById('autoNow').addEventListener('click', function () { AUTO.sync(); });
+document.getElementById('autoNow').addEventListener('click', function () { aggiornaTutto(true); });
+// Aggiornamento: Etsy/Printify dal ponte + fatture nuove della cartella iCloud.
+// Col clic si puo' chiedere il permesso della cartella; da solo (ogni ora) no, il browser non lo permette.
+var ultimoAgg = Date.now();   // all'apertura aggiorna gia' il file collegato
+function aggiornaTutto(clic) {
+  ultimoAgg = Date.now();
+  var p = clic ? leggiCartellaPrintify(true).catch(function () {}) : Promise.resolve();
+  return p.then(function () { return AUTO.sync(); }).then(function () {
+    var u = document.getElementById('ultimoAgg');
+    if (u) u.textContent = 'Ultimo aggiornamento: ' + new Date(ultimoAgg).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) + '.';
+  });
+}
+document.getElementById('aggiornaSpese').addEventListener('click', function () { aggiornaTutto(true); });
+setInterval(function () { if (Date.now() - ultimoAgg >= 3600000) aggiornaTutto(false); }, 60000);
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'visible' && Date.now() - ultimoAgg >= 3600000) aggiornaTutto(false);
+});
 document.getElementById('fAna').addEventListener('submit', function (e) {
   e.preventDefault(); var f = e.target, A = {};
   ANA_K.forEach(function (k) { var v = f[k].value.trim(); A[k] = /^(cf|piva|provNascita|prov|cciaa)$/.test(k) ? v.toUpperCase() : v; });
@@ -1371,8 +1392,8 @@ var AUTO = (function () {
   function show() {
     var st = document.getElementById('autoState'), bn = document.getElementById('autoBanner');
     if (st) st.textContent = msg || (cfg().key ? 'Collegato.' : 'Non collegato: inserisci indirizzo e chiave.');
-    var cart = cartellaStato === 'permesso' ? '<a href="#" data-leggicartella="1">📁 leggi le fatture nuove dalla cartella iCloud</a> (il browser chiede il permesso)<br>'
-             : cartellaStato === 'nessuna' ? 'Collega la cartella iCloud delle fatture (bottone qui sotto in Spese): le fatture che ci metti entrano da sole.<br>' : '';
+    var cart = (cartellaStato === 'nessuna' ? '<a href="#" data-collega="1">📁 collega la cartella iCloud delle fatture</a> (una volta sola): quelle che ci metti entrano da sole · '
+             : cartellaStato === 'permesso' ? '(il browser chiede il permesso della cartella) ' : '') + '<a href="#" data-leggicartella="1">🔄 aggiorna adesso</a><br>';
     var man = mancanti.length ? '<details style="margin-top:6px"' + (cart ? ' open' : '') + '><summary>Fatture Printify da scaricare e caricare in Spese (' + mancanti.length + ')</summary>' + cart + mancanti.map(function (m) { return esc(dIt(m.data)) + ' · <a href="#" data-pdfup="1">carica il PDF</a> · <a href="https://printify.com/app/wallet/invoices" target="_blank" rel="noopener">apri Printify</a> · <a href="#" data-pdfskip="' + esc(m.ext) + '">non va registrata</a> · ' + etichettaPaese(m.paese) + ' · ordine Etsy ' + esc(m.ext) + (m.tit ? ' · ' + esc(m.tit) : ''); }).join('<br>') + '</details>' : '';
     var dif = diff.length ? '<details style="margin-top:6px"><summary>Giorni diversi da Etsy (' + diff.length + ')</summary>' + diff.map(esc).join('<br>') + '</details>' : '';
     if (bn) bn.innerHTML = msg && evidenza ? '<div class="note">🔄 ' + esc(msg) + man + dif + '</div>' : (man || dif ? '<div class="note">' + man + dif + '</div>' : '');
